@@ -17,6 +17,7 @@ public class TournamentBattleRecord {
     private boolean interruptedByRestart;
     private long createdAt;
     private long updatedAt;
+    private String bracketMatchId;
 
     public UUID getPlayer1Uuid() {
         return player1Uuid;
@@ -129,4 +130,7 @@ public class TournamentBattleRecord {
     public void setUpdatedAt(long updatedAt) {
         this.updatedAt = updatedAt;
     }
+
+    public String getBracketMatchId() { return bracketMatchId; }
+    public void setBracketMatchId(String bracketMatchId) { this.bracketMatchId = bracketMatchId; }
 }

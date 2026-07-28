@@ -2,6 +2,7 @@ package com.bigbang_tournaments.model;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 public class TournamentState {
     private int schemaVersion = 1;
@@ -9,6 +10,8 @@ public class TournamentState {
     private List<TournamentParticipantRecord> participants = new ArrayList<>();
     private TournamentBattleRecord activeBattle;
     private List<TournamentBattleRecord> battleHistory = new ArrayList<>();
+    private List<Tournament> tournaments = new ArrayList<>();
+    private UUID activeTournamentId;
 
     public int getSchemaVersion() {
         return schemaVersion;
@@ -48,6 +51,29 @@ public class TournamentState {
 
     public void setBattleHistory(List<TournamentBattleRecord> battleHistory) {
         this.battleHistory = battleHistory;
+    }
+
+    public List<Tournament> getTournaments() {
+        return tournaments;
+    }
+
+    public void setTournaments(List<Tournament> tournaments) {
+        this.tournaments = tournaments;
+    }
+
+    public UUID getActiveTournamentId() {
+        return activeTournamentId;
+    }
+
+    public void setActiveTournamentId(UUID activeTournamentId) {
+        this.activeTournamentId = activeTournamentId;
+    }
+
+    public Tournament getActiveTournament() {
+        if (activeTournamentId == null || tournaments == null) {
+            return null;
+        }
+        return tournaments.stream().filter(tournament -> activeTournamentId.equals(tournament.getId())).findFirst().orElse(null);
     }
 
     private String scheduledDate;
@@ -141,6 +167,10 @@ public class TournamentState {
 
         if (participants == null) {
             participants = new ArrayList<>();
+            changed = true;
+        }
+        if (tournaments == null) {
+            tournaments = new ArrayList<>();
             changed = true;
         }
 

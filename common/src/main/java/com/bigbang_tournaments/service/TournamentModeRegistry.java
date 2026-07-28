@@ -16,6 +16,7 @@ public final class TournamentModeRegistry {
         register(DEFAULT_MODE);
         register(new SingleTypeTournamentMode());
         register(new com.bigbang_tournaments.model.DoublesTournamentMode());
+        register(new com.bigbang_tournaments.model.SeasonOneTournamentMode());
         
         try {
             // Load Regulation I doubles preset from game configuration dir

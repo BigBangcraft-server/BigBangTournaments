@@ -79,7 +79,7 @@ public final class TournamentPokemonBanHelper {
         }
 
         for (String alias : buildPokemonAliases(pokemon)) {
-            if (alias.startsWith(normalizedEntry)) {
+            if (alias.equals(normalizedEntry)) {
                 return true;
             }
         }

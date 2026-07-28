@@ -1,6 +1,8 @@
 package com.bigbang_tournaments.service;
 
 import com.bigbang_tournaments.model.TournamentBattleRecord;
+import com.bigbang_tournaments.model.Tournament;
+import com.bigbang_tournaments.model.TournamentBracket;
 import com.bigbang_tournaments.model.TournamentBattleStatus;
 import com.bigbang_tournaments.model.TournamentCheckInStatus;
 import com.bigbang_tournaments.model.TournamentConfig;
@@ -8,8 +10,12 @@ import com.bigbang_tournaments.model.TournamentParticipantRecord;
 import com.bigbang_tournaments.model.TournamentParticipantStatus;
 import com.bigbang_tournaments.model.TournamentRuleViolation;
 import com.bigbang_tournaments.model.TournamentState;
+import com.bigbang_tournaments.model.TournamentStatus;
+import com.bigbang_tournaments.model.TournamentRuleset;
+import com.bigbang_tournaments.model.SeasonOneRuleset;
 import com.bigbang_tournaments.storage.TournamentConfigStorage;
 import com.bigbang_tournaments.storage.TournamentStateStorage;
+import com.bigbang_tournaments.storage.TournamentRulesetStorage;
 import com.bigbang_tournaments.util.TournamentMessages;
 import com.bigbang_tournaments.util.PermissionHelper;
 import com.cobblemon.mod.common.api.scheduling.ScheduledTask;
@@ -44,6 +50,137 @@ public final class TournamentStateService {
 
     public static TournamentState getState(MinecraftServer server) {
         return STATE_CACHE.computeIfAbsent(server, TournamentStateStorage::loadOrCreate);
+    }
+
+    public static synchronized Tournament getActiveTournament(MinecraftServer server) {
+        TournamentState state = getState(server);
+        if (state.getTournaments() == null) state.setTournaments(new ArrayList<>());
+        Tournament active = state.getActiveTournament();
+        if (active != null) return active;
+        if (state.getTournamentName() == null || state.getTournamentName().isBlank()) return null;
+
+        TournamentRuleset rules = "season1".equals(normalizeTournamentType(state.getTournamentType()))
+                ? SeasonOneRuleset.defaults() : genericRuleset(state.getTournamentType());
+        active = new Tournament(UUID.randomUUID(), slugify(state.getTournamentName()), state.getTournamentName(),
+                nextSeason(state), normalizeTournamentType(state.getTournamentType()), rules);
+        active.setServerId(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toString());
+        active.setStatus(parseStatus(state.getTournamentPhase()));
+        active.setCheckInDeadline(state.getCheckInDeadline());
+        for (TournamentParticipantRecord participant : state.getParticipants()) {
+            if (participant.getPlayerUuid() != null) {
+                active.getParticipantUuids().add(participant.getPlayerUuid());
+                active.getParticipantNames().put(participant.getPlayerUuid(), participant.getPlayerName());
+            }
+        }
+        state.getTournaments().add(active);
+        state.setActiveTournamentId(active.getId());
+        saveState(server);
+        return active;
+    }
+
+    public static synchronized Tournament createTournament(MinecraftServer server, String name, String date, String time,
+                                                            String modeId, UUID createdBy, TournamentRuleset ruleset) {
+        TournamentState state = getState(server);
+        Tournament active = state.getActiveTournament();
+        if (active != null && active.getStatus() != TournamentStatus.FINISHED && active.getStatus() != TournamentStatus.CANCELLED) {
+            throw new IllegalStateException("Ja existe um campeonato ativo.");
+        }
+        String canonicalMode = normalizeTournamentType(modeId);
+        TournamentRuleset snapshot = ruleset == null
+                ? ("season1".equals(canonicalMode) ? TournamentRulesetStorage.loadOrCreate(server, "cobbleverse-season-1") : genericRuleset(canonicalMode))
+                : ruleset.copy();
+        Tournament tournament = new Tournament(UUID.randomUUID(), slugify(name), name,
+                nextSeason(state), canonicalMode, snapshot);
+        tournament.setCreatedBy(createdBy);
+        tournament.setServerId(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toString());
+        tournament.setStartsAt(parseStartAt(date, time));
+        tournament.setFormat(snapshot.getFormat());
+        tournament.setBracketType(snapshot.getBracketType());
+        tournament.setTeamSize(snapshot.getTeamSize());
+        tournament.setBattleLevel(snapshot.getBattleLevel());
+        state.getTournaments().add(tournament);
+        state.setActiveTournamentId(tournament.getId());
+        state.getParticipants().clear();
+        state.setActiveBattle(null);
+        state.setScheduledDate(date);
+        state.setScheduledTime(time);
+        state.setTournamentName(name);
+        state.setTournamentType(canonicalMode);
+        state.setTournamentPhase("REGISTRATION_OPEN");
+        saveState(server);
+        TournamentAuditLog.append(server, tournament.getId(), null, null, createdBy, "tournament_created",
+                null, tournament.getStatus().name(), name);
+        return tournament;
+    }
+
+    public static synchronized int cancelRegistration(MinecraftServer server, UUID playerUuid) {
+        Tournament tournament = getActiveTournament(server);
+        if (tournament == null || tournament.getStatus() != TournamentStatus.REGISTRATION_OPEN || tournament.getBracket() != null) return 0;
+        if (!tournament.getParticipantUuids().remove(playerUuid)) return 0;
+        tournament.getParticipantNames().remove(playerUuid);
+        getState(server).getParticipants().removeIf(record -> playerUuid.equals(record.getPlayerUuid()));
+        tournament.setUpdatedAt(System.currentTimeMillis());
+        saveState(server);
+        TournamentAuditLog.append(server, tournament.getId(), null, playerUuid, null, "registration_cancelled",
+                "REGISTERED", "CANCELLED", "player_request");
+        return 1;
+    }
+
+    public static synchronized TournamentBracket generateBracket(MinecraftServer server, long seed) {
+        Tournament tournament = requireActiveTournament(server);
+        if (tournament.getStatus() != TournamentStatus.READY && tournament.getStatus() != TournamentStatus.REGISTRATION_CLOSED) {
+            throw new IllegalStateException("A chave so pode ser gerada apos o check-in.");
+        }
+        if (tournament.getParticipantUuids().size() < 2) {
+            throw new IllegalStateException("Sao necessarios pelo menos 2 participantes confirmados.");
+        }
+        TournamentBracket bracket = DoubleEliminationBracketEngine.generate(tournament.getParticipantUuids(), seed);
+        tournament.setBracket(bracket);
+        TournamentLifecycle.transition(tournament, TournamentStatus.READY);
+        tournament.setUpdatedAt(System.currentTimeMillis());
+        saveState(server);
+        TournamentAuditLog.append(server, tournament.getId(), null, null, null, "bracket_generated",
+                null, "seed=" + seed + ", participants=" + bracket.getSeededParticipants().size(), null);
+        return bracket;
+    }
+
+    public static Tournament requireActiveTournament(MinecraftServer server) {
+        Tournament tournament = getActiveTournament(server);
+        if (tournament == null) throw new IllegalStateException("Nao ha campeonato ativo.");
+        return tournament;
+    }
+
+    private static TournamentRuleset genericRuleset(String modeId) {
+        TournamentRuleset rules = new TournamentRuleset();
+        rules.setId("legacy-" + (modeId == null ? "standard" : modeId));
+        rules.setDisplayName("Legacy tournament rules");
+        rules.setFormat("standard".equals(modeId) ? "SINGLES" : modeId);
+        return rules;
+    }
+
+    private static TournamentStatus parseStatus(String value) {
+        try { return TournamentStatus.valueOf(value); } catch (Exception ignored) { return TournamentStatus.REGISTRATION_OPEN; }
+    }
+
+    private static int nextSeason(TournamentState state) {
+        return state.getTournaments().stream().mapToInt(Tournament::getSeason).max().orElse(0) + 1;
+    }
+
+    private static String slugify(String value) {
+        if (value == null) return "tournament";
+        String slug = value.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
+        return slug.isBlank() ? "tournament" : slug;
+    }
+
+    private static long parseStartAt(String date, String time) {
+        for (String pattern : List.of("dd/MM/yyyy HH:mm", "dd-MM-yyyy HH:mm", "yyyy-MM-dd HH:mm")) {
+            try {
+                return java.time.LocalDateTime.parse(date + " " + time, java.time.format.DateTimeFormatter.ofPattern(pattern))
+                        .atZone(java.time.ZoneId.of("America/Sao_Paulo")).toInstant().toEpochMilli();
+            } catch (Exception ignored) {
+            }
+        }
+        return 0L;
     }
 
     public static int getAdminPermissionLevel(MinecraftServer server) {
@@ -87,6 +224,9 @@ public final class TournamentStateService {
         if ("standard".equals(lower)) {
             return "standard";
         }
+        if ("season1".equals(lower) || "season_1".equals(lower) || "singles".equals(lower) || "singles6".equals(lower)) {
+            return "season1";
+        }
         return tournamentType;
     }
 
@@ -98,6 +238,13 @@ public final class TournamentStateService {
             return created;
         });
         record.setPlayerName(profile.getName());
+        Tournament tournament = getActiveTournament(server);
+        if (tournament != null && tournament.getParticipantUuids().stream().noneMatch(profile.getId()::equals)) {
+            tournament.getParticipantUuids().add(profile.getId());
+            tournament.getParticipantNames().put(profile.getId(), profile.getName());
+            record.setTournamentId(tournament.getId());
+            if (record.getRegistrationId() == null) record.setRegistrationId(UUID.randomUUID().toString());
+        }
 
         boolean needsElement = requiresElementTournamentType(state.getTournamentType());
         if (needsElement && record.getAssignedElement() == null) {
@@ -143,6 +290,12 @@ public final class TournamentStateService {
     public static boolean removeParticipant(MinecraftServer server, UUID playerUuid) {
         boolean removed = getState(server).getParticipants().removeIf(record -> playerUuid.equals(record.getPlayerUuid()));
         if (removed) {
+            Tournament tournament = getActiveTournament(server);
+            if (tournament != null && tournament.getBracket() == null) {
+                tournament.getParticipantUuids().remove(playerUuid);
+                tournament.getParticipantNames().remove(playerUuid);
+                tournament.setUpdatedAt(System.currentTimeMillis());
+            }
             cancelPendingValidation(server, playerUuid);
             saveState(server);
             if (isCheckInOpen(getState(server))) {
@@ -184,6 +337,7 @@ public final class TournamentStateService {
         record.setUpdatedAt(now);
         record.setLastViolations(new ArrayList<>(violations));
         saveState(server);
+        auditParticipant(server, record, "roster_validation_pending", "PENDING_VALIDATION", null);
         schedulePendingValidation(server, player.getUUID(), level);
     }
 
@@ -199,8 +353,10 @@ public final class TournamentStateService {
         record.setNextValidationAt(0L);
         record.setUpdatedAt(now);
         record.setLastViolations(new ArrayList<>());
+        record.setRosterHash(PokemonTeamService.computeTeamHash(player));
         cancelPendingValidation(server, player.getUUID());
         saveState(server);
+        auditParticipant(server, record, "roster_locked", "PREPARED", record.getRosterHash());
     }
 
     public static void unlock(MinecraftServer server, UUID playerUuid) {
@@ -210,12 +366,14 @@ public final class TournamentStateService {
             record.setPendingValidation(false);
             record.setStatus(TournamentParticipantStatus.UNLOCKED);
             clearTeamComposition(record);
+            record.setRosterHash(null);
             record.setPendingSince(0L);
             record.setNextValidationAt(0L);
             record.setUpdatedAt(System.currentTimeMillis());
             record.setLastViolations(new ArrayList<>());
             cancelPendingValidation(server, playerUuid);
             saveState(server);
+            auditParticipant(server, record, "roster_unlocked", "LOCKED", "UNLOCKED");
         });
     }
 
@@ -226,11 +384,13 @@ public final class TournamentStateService {
             record.setPendingValidation(false);
             record.setStatus(TournamentParticipantStatus.RESTORED);
             clearTeamComposition(record);
+            record.setRosterHash(null);
             record.setPendingSince(0L);
             record.setNextValidationAt(0L);
             record.setUpdatedAt(System.currentTimeMillis());
             cancelPendingValidation(server, playerUuid);
             saveState(server);
+            auditParticipant(server, record, "roster_restored", "LOCKED", "RESTORED");
         });
     }
 
@@ -240,6 +400,7 @@ public final class TournamentStateService {
             record.setCheckedInAt(0L);
             record.setUpdatedAt(System.currentTimeMillis());
             saveState(server);
+            auditParticipant(server, record, "checkin_confirmed", "AWAITING", "CHECKED_IN");
         });
     }
 
@@ -249,6 +410,7 @@ public final class TournamentStateService {
             record.setCheckedInAt(System.currentTimeMillis());
             record.setUpdatedAt(System.currentTimeMillis());
             saveState(server);
+            auditParticipant(server, record, "checkin_absent", "AWAITING", "ABSENT");
         });
     }
 
@@ -283,6 +445,15 @@ public final class TournamentStateService {
         record.setTeamCompositionMode(null);
         record.setJokerPokemonUuid(null);
         record.setJokerSpeciesName(null);
+    }
+
+    private static void auditParticipant(MinecraftServer server, TournamentParticipantRecord record, String action,
+                                         Object before, Object after) {
+        Tournament tournament = getActiveTournament(server);
+        if (tournament != null) {
+            TournamentAuditLog.append(server, tournament.getId(), null, record.getPlayerUuid(), null, action,
+                    before, after, null);
+        }
     }
 
     public static boolean areAllParticipantsPrepared(MinecraftServer server) {
@@ -462,8 +633,24 @@ public final class TournamentStateService {
         if (existing.isPresent()) {
             throw new IllegalArgumentException("Voce ja esta participando desse campeonato.");
         }
+        if (getConfig(server).getBannedEventPlayers().contains(uuid)) {
+            throw new IllegalStateException("Voce esta impedido de participar de eventos.");
+        }
 
         TournamentParticipantRecord record = new TournamentParticipantRecord(uuid, player.getGameProfile().getName());
+        Tournament tournament = getActiveTournament(server);
+        if (tournament != null) {
+            if (tournament.getStatus() != TournamentStatus.REGISTRATION_OPEN) {
+                throw new IllegalStateException("As inscricoes nao estao abertas.");
+            }
+            if (tournament.getParticipantUuids().size() >= getConfig(server).getMaxParticipants()) {
+                throw new IllegalStateException("As vagas deste campeonato estao esgotadas.");
+            }
+            record.setTournamentId(tournament.getId());
+            record.setRegistrationId(UUID.randomUUID().toString());
+            tournament.getParticipantUuids().add(uuid);
+            tournament.getParticipantNames().put(uuid, player.getGameProfile().getName());
+        }
         String assignedElement = null;
 
         if (needsElement) {
@@ -478,6 +665,10 @@ public final class TournamentStateService {
 
         state.getParticipants().add(record);
         saveState(server);
+        if (tournament != null) {
+            TournamentAuditLog.append(server, tournament.getId(), null, uuid, null, "participant_registered",
+                    null, record.getRegistrationId(), null);
+        }
 
         return assignedElement;
     }
@@ -724,6 +915,19 @@ public final class TournamentStateService {
         }
 
         cancelCheckInTasks(server);
+        Tournament tournament = getActiveTournament(server);
+        if (tournament != null) {
+            TournamentLifecycle.transition(tournament, TournamentStatus.READY);
+            tournament.setRegistrationCloseAt(state.getCheckInStartedAt());
+            tournament.setCheckInDeadline(state.getCheckInDeadline());
+            tournament.getParticipantUuids().clear();
+            tournament.getParticipantNames().clear();
+            for (TournamentParticipantRecord participant : present) {
+                tournament.getParticipantUuids().add(participant.getPlayerUuid());
+                tournament.getParticipantNames().put(participant.getPlayerUuid(), participant.getPlayerName());
+            }
+            tournament.setUpdatedAt(System.currentTimeMillis());
+        }
         saveState(server);
 
         boolean isSingleType = "singletype".equals(TournamentModeRegistry.resolve(state.getTournamentType()).id());
@@ -765,6 +969,19 @@ public final class TournamentStateService {
         if (allConfirmed) {
             cancelCheckInTasks(server);
             state.setTournamentPhase("READY");
+            Tournament tournament = getActiveTournament(server);
+            if (tournament != null) {
+                TournamentLifecycle.transition(tournament, TournamentStatus.READY);
+                tournament.getParticipantUuids().clear();
+                tournament.getParticipantNames().clear();
+                for (TournamentParticipantRecord participant : state.getParticipants()) {
+                    if (participant.getCheckInStatus() == TournamentCheckInStatus.CHECKED_IN) {
+                        tournament.getParticipantUuids().add(participant.getPlayerUuid());
+                        tournament.getParticipantNames().put(participant.getPlayerUuid(), participant.getPlayerName());
+                    }
+                }
+                tournament.setUpdatedAt(System.currentTimeMillis());
+            }
             saveState(server);
 
             server.getPlayerList().broadcastSystemMessage(TournamentMessages.translatable("commands.tournament.checkin.all_confirmed"), false);

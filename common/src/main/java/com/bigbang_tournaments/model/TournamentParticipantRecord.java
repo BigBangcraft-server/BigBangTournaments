@@ -19,6 +19,9 @@ public class TournamentParticipantRecord {
     private long pendingSince;
     private long nextValidationAt;
     private List<TournamentRuleViolation> lastViolations = new ArrayList<>();
+    private UUID tournamentId;
+    private String rosterHash;
+    private String registrationId;
 
     public TournamentParticipantRecord() {
     }
@@ -142,6 +145,13 @@ public class TournamentParticipantRecord {
     public void setLastViolations(List<TournamentRuleViolation> lastViolations) {
         this.lastViolations = lastViolations;
     }
+
+    public UUID getTournamentId() { return tournamentId; }
+    public void setTournamentId(UUID tournamentId) { this.tournamentId = tournamentId; }
+    public String getRosterHash() { return rosterHash; }
+    public void setRosterHash(String rosterHash) { this.rosterHash = rosterHash; }
+    public String getRegistrationId() { return registrationId; }
+    public void setRegistrationId(String registrationId) { this.registrationId = registrationId; }
 
     private String assignedElement;
     private int rollsUsed;

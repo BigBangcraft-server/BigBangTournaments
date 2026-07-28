@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 public class TournamentConfig {
     private static final List<String> DEFAULT_BANNED_SPECIES = List.of(
@@ -33,6 +34,8 @@ public class TournamentConfig {
     private int schemaVersion = 2;
     private List<Integer> allowedLevels = new ArrayList<>(Arrays.asList(50, 100));
     private int correctionWindowSeconds = 300;
+    private int checkInDurationSeconds = 300;
+    private int maxParticipants = 32;
     private int arenaRadius = 3;
     private boolean banLegendaries = true;
     private boolean banMythicals = true;
@@ -52,6 +55,8 @@ public class TournamentConfig {
     private String registeredLoginMessage = "Faltam %d dias para o campeonato!";
     private String unregisteredLoginMessage = "ira acontecer um campeonato no dia %s as %s, para se inscrever digite /torneio participar";
     private String broadcastRegistrationMessage = "O %s se inscreveu no campeonato!";
+    private List<String> championRewardCommands = new ArrayList<>();
+    private List<UUID> bannedEventPlayers = new ArrayList<>();
 
     public int getDefaultRerolls() {
         return defaultRerolls;
@@ -81,6 +86,11 @@ public class TournamentConfig {
         return broadcastRegistrationMessage;
     }
 
+    public List<String> getChampionRewardCommands() { return championRewardCommands; }
+    public void setChampionRewardCommands(List<String> championRewardCommands) { this.championRewardCommands = championRewardCommands; }
+    public List<UUID> getBannedEventPlayers() { return bannedEventPlayers; }
+    public void setBannedEventPlayers(List<UUID> bannedEventPlayers) { this.bannedEventPlayers = bannedEventPlayers; }
+
     public void setBroadcastRegistrationMessage(String broadcastRegistrationMessage) {
         this.broadcastRegistrationMessage = broadcastRegistrationMessage;
     }
@@ -107,6 +117,22 @@ public class TournamentConfig {
 
     public void setCorrectionWindowSeconds(int correctionWindowSeconds) {
         this.correctionWindowSeconds = correctionWindowSeconds;
+    }
+
+    public int getCheckInDurationSeconds() {
+        return checkInDurationSeconds;
+    }
+
+    public void setCheckInDurationSeconds(int checkInDurationSeconds) {
+        this.checkInDurationSeconds = checkInDurationSeconds;
+    }
+
+    public int getMaxParticipants() {
+        return maxParticipants;
+    }
+
+    public void setMaxParticipants(int maxParticipants) {
+        this.maxParticipants = maxParticipants;
     }
 
     public int getArenaRadius() {
@@ -247,6 +273,14 @@ public class TournamentConfig {
             bannedItems = new ArrayList<>();
             changed = true;
         }
+        if (championRewardCommands == null) {
+            championRewardCommands = new ArrayList<>();
+            changed = true;
+        }
+        if (bannedEventPlayers == null) {
+            bannedEventPlayers = new ArrayList<>();
+            changed = true;
+        }
 
         if (schemaVersion < 2) {
             changed |= seedDefaultBannedSpecies();
@@ -268,6 +302,14 @@ public class TournamentConfig {
         }
         if (defaultRerolls <= 0) {
             defaultRerolls = 1;
+            changed = true;
+        }
+        if (checkInDurationSeconds <= 0) {
+            checkInDurationSeconds = 300;
+            changed = true;
+        }
+        if (maxParticipants < 2 || maxParticipants > 32) {
+            maxParticipants = 32;
             changed = true;
         }
 

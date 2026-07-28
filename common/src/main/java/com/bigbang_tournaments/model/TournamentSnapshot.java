@@ -14,6 +14,7 @@ public class TournamentSnapshot {
     private String status;
     private boolean rosterLocked;
     private List<PokemonSnapshot> party = new ArrayList<>();
+    private String teamHash;
 
     public TournamentSnapshot() {
     }
@@ -102,4 +103,7 @@ public class TournamentSnapshot {
     public void setParty(List<PokemonSnapshot> party) {
         this.party = party;
     }
+
+    public String getTeamHash() { return teamHash; }
+    public void setTeamHash(String teamHash) { this.teamHash = teamHash; }
 }
