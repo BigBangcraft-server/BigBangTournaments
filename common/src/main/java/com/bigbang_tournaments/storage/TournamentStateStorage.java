@@ -14,6 +14,10 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.StandardCopyOption;
+import java.nio.channels.FileChannel;
+import java.nio.file.StandardOpenOption;
 
 public final class TournamentStateStorage {
     private static final Logger LOGGER = LoggerFactory.getLogger(TournamentStateStorage.class);
@@ -51,7 +55,13 @@ public final class TournamentStateStorage {
             }
             return state;
         } catch (Exception e) {
-            LOGGER.error("Failed to load tournament state, using empty state", e);
+            Path backup = path.resolveSibling(FILE_NAME + ".bak");
+            try (Reader reader = Files.newBufferedReader(backup, StandardCharsets.UTF_8)) {
+                TournamentState state = GSON.fromJson(reader, TournamentState.class);
+                if (state != null) return state;
+            } catch (Exception ignored) {
+                LOGGER.error("Failed to load tournament state and backup", e);
+            }
             TournamentState state = new TournamentState();
             state.normalizeAndMigrate();
             return state;
@@ -64,8 +74,17 @@ public final class TournamentStateStorage {
             if (!Files.exists(dir)) {
                 Files.createDirectories(dir);
             }
-            try (Writer writer = Files.newBufferedWriter(getStatePath(server), StandardCharsets.UTF_8)) {
+            Path target = getStatePath(server);
+            Path temp = target.resolveSibling(FILE_NAME + ".tmp");
+            try (Writer writer = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
                 GSON.toJson(state, writer);
+            }
+            try (FileChannel channel = FileChannel.open(temp, StandardOpenOption.WRITE)) { channel.force(true); }
+            if (Files.exists(target)) Files.copy(target, target.resolveSibling(FILE_NAME + ".bak"), StandardCopyOption.REPLACE_EXISTING);
+            try {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException e) {
             LOGGER.error("Failed to save tournament state", e);

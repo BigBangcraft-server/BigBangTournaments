@@ -1,6 +1,7 @@
 package com.bigbang_tournaments.util;
 
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.commands.CommandSourceStack;
 import java.util.UUID;
 
 public final class PermissionHelper {
@@ -8,6 +9,12 @@ public final class PermissionHelper {
     }
 
     public static boolean hasPermission(ServerPlayer player, String permission) {
+        try {
+            Class<?> api = Class.forName("com.pedrodalben.bigbangessentials.api.permissions.PermissionAPI");
+            Object result = api.getMethod("hasPermission", UUID.class, String.class).invoke(null, player.getUUID(), permission);
+            if (result instanceof Boolean allowed && allowed) return true;
+        } catch (Throwable ignored) {
+        }
         // 1. Try LuckPerms via reflection to avoid direct compilation dependencies
         try {
             Class<?> providerClass = Class.forName("net.luckperms.api.LuckPermsProvider");
@@ -44,6 +51,11 @@ public final class PermissionHelper {
         }
 
         return false;
+    }
+
+    public static boolean hasCommandPermission(CommandSourceStack source, String permission, int fallbackLevel) {
+        if (source.getEntity() instanceof ServerPlayer player && hasPermission(player, permission)) return true;
+        return source.hasPermission(fallbackLevel);
     }
 
     public static int getMaxRolls(ServerPlayer player, int defaultValue) {

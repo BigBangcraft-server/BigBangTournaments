@@ -14,6 +14,10 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.StandardCopyOption;
+import java.nio.channels.FileChannel;
+import java.nio.file.StandardOpenOption;
 
 public final class TournamentConfigStorage {
     private static final Logger LOGGER = LoggerFactory.getLogger(TournamentConfigStorage.class);
@@ -52,7 +56,12 @@ public final class TournamentConfigStorage {
             }
             return config;
         } catch (Exception e) {
-            LOGGER.error("Failed to load tournament config, using defaults", e);
+            try (Reader reader = Files.newBufferedReader(path.resolveSibling(FILE_NAME + ".bak"), StandardCharsets.UTF_8)) {
+                TournamentConfig backup = GSON.fromJson(reader, TournamentConfig.class);
+                if (backup != null) return backup;
+            } catch (Exception ignored) {
+                LOGGER.error("Failed to load tournament config and backup, using defaults", e);
+            }
             TournamentConfig config = new TournamentConfig();
             config.normalizeAndMigrate();
             return config;
@@ -65,8 +74,17 @@ public final class TournamentConfigStorage {
             if (!Files.exists(dir)) {
                 Files.createDirectories(dir);
             }
-            try (Writer writer = Files.newBufferedWriter(getConfigPath(server), StandardCharsets.UTF_8)) {
+            Path target = getConfigPath(server);
+            Path temp = target.resolveSibling(FILE_NAME + ".tmp");
+            try (Writer writer = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
                 GSON.toJson(config, writer);
+            }
+            try (FileChannel channel = FileChannel.open(temp, StandardOpenOption.WRITE)) { channel.force(true); }
+            if (Files.exists(target)) Files.copy(target, target.resolveSibling(FILE_NAME + ".bak"), StandardCopyOption.REPLACE_EXISTING);
+            try {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException e) {
             LOGGER.error("Failed to save tournament config", e);

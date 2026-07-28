@@ -1,0 +1,109 @@
+package com.bigbang_tournaments.service;
+
+import com.bigbang_tournaments.model.Tournament;
+import com.bigbang_tournaments.model.TournamentBracket;
+import com.bigbang_tournaments.model.TournamentBracketMatch;
+import com.bigbang_tournaments.model.TournamentMatchStatus;
+import com.bigbang_tournaments.model.TournamentStatus;
+import net.minecraft.server.MinecraftServer;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+public final class TournamentBracketService {
+    private TournamentBracketService() {
+    }
+
+    public static synchronized TournamentBracket generate(MinecraftServer server, long seed) {
+        return TournamentStateService.generateBracket(server, seed);
+    }
+
+    public static synchronized void start(MinecraftServer server, String matchId) {
+        Tournament tournament = TournamentStateService.requireActiveTournament(server);
+        DoubleEliminationBracketEngine.start(requireBracket(tournament), matchId);
+        TournamentLifecycle.transition(tournament, TournamentStatus.IN_PROGRESS);
+        tournament.setUpdatedAt(System.currentTimeMillis());
+        TournamentStateService.saveState(server);
+        TournamentAuditLog.append(server, tournament.getId(), matchId, null, null, "match_started",
+                TournamentMatchStatus.READY.name(), TournamentMatchStatus.STARTING.name(), null);
+    }
+
+    public static synchronized DoubleEliminationBracketEngine.Result result(MinecraftServer server, String matchId,
+                                                                              UUID winner, String reason, boolean manual) {
+        Tournament tournament = TournamentStateService.requireActiveTournament(server);
+        TournamentBracketMatch current = requireBracket(tournament).getMatch(matchId);
+        String beforeStatus = current == null || current.getStatus() == null ? null : current.getStatus().name();
+        DoubleEliminationBracketEngine.Result applied = DoubleEliminationBracketEngine.complete(
+                requireBracket(tournament), matchId, winner, reason, manual);
+        if (applied == DoubleEliminationBracketEngine.Result.APPLIED && tournament.getBracket().isFinished()) {
+            tournament.setChampionUuid(tournament.getBracket().getChampionUuid());
+            tournament.setRunnerUpUuid(tournament.getBracket().getRunnerUpUuid());
+            TournamentLifecycle.transition(tournament, TournamentStatus.FINISHING);
+            tournament.setFinishedAt(System.currentTimeMillis());
+            TournamentRewardService.apply(server, tournament);
+            if (tournament.isRewardApplied()) TournamentLifecycle.transition(tournament, TournamentStatus.FINISHED);
+        }
+        tournament.setUpdatedAt(System.currentTimeMillis());
+        TournamentStateService.saveState(server);
+        TournamentAuditLog.append(server, tournament.getId(), matchId, winner, null, "match_result",
+                beforeStatus, tournament.getBracket().getMatch(matchId).getStatus().name(), reason);
+        return applied;
+    }
+
+    public static synchronized void dispute(MinecraftServer server, String matchId, String reason) {
+        Tournament tournament = TournamentStateService.requireActiveTournament(server);
+        DoubleEliminationBracketEngine.dispute(requireBracket(tournament), matchId, reason);
+        TournamentStateService.saveState(server);
+        TournamentAuditLog.append(server, tournament.getId(), matchId, null, null, "match_disputed",
+                null, TournamentMatchStatus.DISPUTED.name(), reason);
+    }
+
+    public static synchronized void retry(MinecraftServer server, String matchId) {
+        Tournament tournament = TournamentStateService.requireActiveTournament(server);
+        DoubleEliminationBracketEngine.retry(requireBracket(tournament), matchId);
+        TournamentStateService.saveState(server);
+        TournamentAuditLog.append(server, tournament.getId(), matchId, null, null, "match_retry",
+                TournamentMatchStatus.DISPUTED.name(), TournamentMatchStatus.READY.name(), null);
+    }
+
+    public static List<TournamentBracketMatch> available(MinecraftServer server) {
+        Tournament tournament = TournamentStateService.getActiveTournament(server);
+        return tournament == null || tournament.getBracket() == null
+                ? List.of() : new ArrayList<>(tournament.getBracket().availableMatches());
+    }
+
+    public static String describe(MinecraftServer server) {
+        Tournament tournament = TournamentStateService.getActiveTournament(server);
+        if (tournament == null || tournament.getBracket() == null) return "Chave ainda nao gerada.";
+        StringBuilder text = new StringBuilder("Chave ").append(tournament.getSlug()).append(" (seed ")
+                .append(tournament.getBracket().getSeed()).append("):");
+        for (TournamentBracketMatch match : tournament.getBracket().getMatches().values()) {
+            if (match.isBye() && match.getStatus() == TournamentMatchStatus.COMPLETED) continue;
+            text.append("\n").append(match.getId()).append(" ")
+                    .append(name(tournament, match.getPlayerOneUuid())).append(" x ")
+                    .append(name(tournament, match.getPlayerTwoUuid())).append(" [")
+                    .append(match.getStatus()).append("]");
+        }
+        if (tournament.getBracket().isFinished()) {
+            text.append("\nCampeao: ").append(name(tournament, tournament.getChampionUuid()))
+                    .append(" | Vice: ").append(name(tournament, tournament.getRunnerUpUuid()));
+        }
+        return text.toString();
+    }
+
+    public static String matchDescription(MinecraftServer server, TournamentBracketMatch match) {
+        Tournament tournament = TournamentStateService.requireActiveTournament(server);
+        return match.getId() + " " + name(tournament, match.getPlayerOneUuid()) + " x "
+                + name(tournament, match.getPlayerTwoUuid()) + " [" + match.getStatus() + "]";
+    }
+
+    private static TournamentBracket requireBracket(Tournament tournament) {
+        if (tournament.getBracket() == null) throw new IllegalStateException("A chave ainda nao foi gerada.");
+        return tournament.getBracket();
+    }
+
+    private static String name(Tournament tournament, UUID uuid) {
+        return uuid == null ? "A definir" : tournament.getParticipantNames().getOrDefault(uuid, uuid.toString());
+    }
+}

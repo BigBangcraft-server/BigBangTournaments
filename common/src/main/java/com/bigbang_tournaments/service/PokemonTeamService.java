@@ -31,6 +31,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -43,6 +45,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.HexFormat;
 
 public final class PokemonTeamService {
     private static final Logger LOGGER = LoggerFactory.getLogger(PokemonTeamService.class);
@@ -179,10 +182,13 @@ public final class PokemonTeamService {
         }
 
         TournamentSnapshot snapshot = captureCurrentPartySnapshot(player, targetLevel, true);
+        snapshot.setTeamHash(computeTeamHash(player));
         try {
             SnapshotStorage.saveSnapshot(server, snapshot);
+            saveFullPartySnapshot(server, player, partyPokemon);
         } catch (IOException e) {
             LOGGER.error("Failed to save tournament snapshot for {}", player.getGameProfile().getName(), e);
+            SnapshotStorage.deleteSnapshot(server, player.getUUID());
             return new PrepareResult(PrepareResult.Status.ERROR, null);
         }
 
@@ -206,6 +212,7 @@ public final class PokemonTeamService {
         } catch (Exception e) {
             LOGGER.error("Failed to prepare team for {}", player.getGameProfile().getName(), e);
             SnapshotStorage.deleteSnapshot(server, player.getUUID());
+            deleteFullPartySnapshot(server, player.getUUID());
             return new PrepareResult(PrepareResult.Status.ERROR, null);
         }
     }
@@ -222,6 +229,25 @@ public final class PokemonTeamService {
         }
 
         PartyStore party = Cobblemon.INSTANCE.getStorage().getParty(player);
+        boolean hasFullSnapshot = Files.exists(fullSnapshotPath(server, player.getUUID()));
+        List<Pokemon> fullOriginal = loadFullPartySnapshot(server, player.getUUID());
+        if (hasFullSnapshot && fullOriginal == null) {
+            return new RestoreResult(RestoreResult.Status.ERROR, Collections.emptyList(), Collections.emptyList());
+        }
+        if (fullOriginal != null) {
+            try {
+                clearParty(party);
+                for (Pokemon pokemon : fullOriginal) party.add(pokemon);
+                deleteFullPartySnapshot(server, player.getUUID());
+                SnapshotStorage.deleteSnapshot(server, player.getUUID());
+                LOGGER.info("Restored complete party for player {} from tournament snapshot", player.getGameProfile().getName());
+                return new RestoreResult(RestoreResult.Status.SUCCESS, fullOriginal.stream()
+                        .map(pokemon -> pokemon.getSpecies() == null ? "Unknown" : pokemon.getSpecies().getName()).toList(), Collections.emptyList());
+            } catch (Exception e) {
+                LOGGER.error("Complete party restore failed for {}", player.getGameProfile().getName(), e);
+                return new RestoreResult(RestoreResult.Status.ERROR, Collections.emptyList(), Collections.emptyList());
+            }
+        }
         Map<UUID, Pokemon> activePokemonMap = new HashMap<>();
         for (Pokemon pokemon : party) {
             if (pokemon != null) {
@@ -330,7 +356,35 @@ public final class PokemonTeamService {
             changes.add("Pokemon adicionado ao roster travado: " + speciesName + ".");
         }
 
+        if (snapshot.getTeamHash() != null && !snapshot.getTeamHash().equals(computeTeamHash(player))) {
+            changes.add("Assinatura deterministica do roster divergente.");
+        }
+
         return changes;
+    }
+
+    public static String computeTeamHash(ServerPlayer player) {
+        StringBuilder canonical = new StringBuilder();
+        List<Pokemon> party = listPartyPokemon(player);
+        for (int slot = 0; slot < party.size(); slot++) {
+            PokemonSnapshot snapshot = capturePokemonSnapshot(party.get(slot), slot);
+            canonical.append(snapshot.getPokemonUuid()).append('|')
+                    .append(snapshot.getSpeciesIdentifier()).append('|').append(snapshot.getForm()).append('|')
+                    .append(String.join(",", snapshot.getAspects())).append('|').append(snapshot.getHeldItem()).append('|')
+                    .append(snapshot.getAbility()).append('|').append(snapshot.getNature()).append('|')
+                    .append(snapshot.getMintedNature()).append('|').append(snapshot.getTeraType()).append('|')
+                    .append(snapshot.isGmaxFactor()).append('|').append(snapshot.getDynamaxLevel()).append('|')
+                    .append(snapshot.getOriginalLevel()).append('|').append(canonicalMoves(snapshot.getMoveSet())).append('|')
+                    .append(canonicalMoves(snapshot.getBenchedMoves())).append('|').append(snapshot.getEvs()).append('|')
+                    .append(snapshot.getIvs()).append('|').append(snapshot.getHyperTrainedIvs()).append(';');
+        }
+        canonical.append('|').append(TournamentMechanicInspector.detectMechanics(player, party));
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 indisponivel", e);
+        }
     }
 
     public static boolean healPlayerTeam(ServerPlayer player) {
@@ -475,6 +529,75 @@ public final class PokemonTeamService {
         if (!Objects.equals(normalize(expected), normalize(current))) {
             changes.add(message);
         }
+    }
+
+    private static void clearParty(PartyStore party) {
+        for (int i = party.size() - 1; i >= 0; i--) {
+            Pokemon pokemon = party.get(i);
+            if (pokemon != null) party.remove(pokemon);
+        }
+    }
+
+    private static String canonicalMoves(List<PokemonMoveSnapshot> moves) {
+        StringBuilder result = new StringBuilder();
+        for (PokemonMoveSnapshot move : moves) {
+            result.append(move.getMoveName()).append(':').append(move.getCurrentPp()).append(':')
+                    .append(move.getMaxPp()).append(':').append(move.getPpRaisedStages()).append(',');
+        }
+        return result.toString();
+    }
+
+    private static Path fullSnapshotPath(MinecraftServer server, UUID playerUuid) {
+        return getStorageDirectory(server).resolve(playerUuid + ".party.nbt");
+    }
+
+    private static void saveFullPartySnapshot(MinecraftServer server, ServerPlayer player, List<Pokemon> party) throws IOException {
+        Path dir = getStorageDirectory(server);
+        Files.createDirectories(dir);
+        Path target = fullSnapshotPath(server, player.getUUID());
+        Path temp = dir.resolve(player.getUUID() + ".party.nbt.tmp");
+        CompoundTag root = new CompoundTag();
+        root.putString("playerUuid", player.getUUID().toString());
+        root.putInt("partySize", party.size());
+        ListTag list = new ListTag();
+        for (Pokemon pokemon : party) {
+            CompoundTag tag = new CompoundTag();
+            pokemon.saveToNBT(server.registryAccess(), tag);
+            list.add(tag);
+        }
+        root.put("party", list);
+        try (var out = Files.newOutputStream(temp)) {
+            NbtIo.writeCompressed(root, out);
+            out.flush();
+        }
+        try {
+            Files.move(temp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+            Files.move(temp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private static List<Pokemon> loadFullPartySnapshot(MinecraftServer server, UUID playerUuid) {
+        Path path = fullSnapshotPath(server, playerUuid);
+        if (!Files.exists(path)) return null;
+        try (var in = Files.newInputStream(path)) {
+            CompoundTag root = NbtIo.readCompressed(in, NbtAccounter.unlimitedHeap());
+            if (!playerUuid.toString().equals(root.getString("playerUuid"))) return null;
+            List<Pokemon> result = new ArrayList<>();
+            ListTag list = root.getList("party", 10);
+            for (int i = 0; i < list.size(); i++) {
+                result.add(Pokemon.Companion.loadFromNBT(server.registryAccess(), list.getCompound(i)));
+            }
+            return result;
+        } catch (Exception e) {
+            LOGGER.error("Failed to load complete party snapshot for {}", playerUuid, e);
+            return null;
+        }
+    }
+
+    private static void deleteFullPartySnapshot(MinecraftServer server, UUID playerUuid) {
+        try { Files.deleteIfExists(fullSnapshotPath(server, playerUuid)); }
+        catch (IOException e) { LOGGER.warn("Failed to delete full party snapshot for {}", playerUuid, e); }
     }
 
     private static String normalize(String value) {

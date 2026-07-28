@@ -13,6 +13,7 @@ import com.cobblemon.mod.common.battles.SuccessfulBattleStart;
 import com.cobblemon.mod.common.net.serverhandling.battle.SpectateBattleHandler;
 import kotlin.Unit;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -97,6 +98,10 @@ public final class TournamentBattleService {
     }
 
     public static int startBattle(CommandSourceStack source, ServerPlayer player1, ServerPlayer player2) {
+        return startBattle(source, player1, player2, null);
+    }
+
+    public static int startBattle(CommandSourceStack source, ServerPlayer player1, ServerPlayer player2, String bracketMatchId) {
         MinecraftServer server = source.getServer();
         TournamentArenaState arena = TournamentStateService.getState(server).getArena();
         if (!arena.isComplete()) {
@@ -134,6 +139,20 @@ public final class TournamentBattleService {
             return 0;
         }
 
+        Tournament tournament = TournamentStateService.getActiveTournament(server);
+        if (bracketMatchId != null) {
+            if (tournament == null || tournament.getBracket() == null) {
+                TournamentMessages.sendFailure(source, "A chave ainda nao foi gerada.");
+                return 0;
+            }
+            TournamentBracketMatch bracketMatch = tournament.getBracket().getMatch(bracketMatchId);
+            if (bracketMatch == null || bracketMatch.getStatus() != TournamentMatchStatus.STARTING
+                    || !bracketMatch.contains(player1.getUUID()) || !bracketMatch.contains(player2.getUUID())) {
+                TournamentMessages.sendFailure(source, "A partida da chave nao esta pronta para estes jogadores.");
+                return 0;
+            }
+        }
+
         List<TournamentRuleViolation> player1Violations = TournamentRulesValidator.validatePlayer(player1, record1.get().getPreparedLevel(), true);
         if (!player1Violations.isEmpty()) {
             TournamentMessages.sendFailure(source, "A batalha nao pode comecar. " + player1.getGameProfile().getName() + " esta com o time invalido: " + String.join("; ", TournamentRulesValidator.toReasonList(player1Violations)) + ".");
@@ -143,6 +162,15 @@ public final class TournamentBattleService {
         List<TournamentRuleViolation> player2Violations = TournamentRulesValidator.validatePlayer(player2, record2.get().getPreparedLevel(), true);
         if (!player2Violations.isEmpty()) {
             TournamentMessages.sendFailure(source, "A batalha nao pode comecar. " + player2.getGameProfile().getName() + " esta com o time invalido: " + String.join("; ", TournamentRulesValidator.toReasonList(player2Violations)) + ".");
+            return 0;
+        }
+
+        if (record1.get().getRosterHash() != null && !record1.get().getRosterHash().equals(PokemonTeamService.computeTeamHash(player1))) {
+            TournamentMessages.sendFailure(source, "Hash do roster divergente para " + player1.getGameProfile().getName() + ".");
+            return 0;
+        }
+        if (record2.get().getRosterHash() != null && !record2.get().getRosterHash().equals(PokemonTeamService.computeTeamHash(player2))) {
+            TournamentMessages.sendFailure(source, "Hash do roster divergente para " + player2.getGameProfile().getName() + ".");
             return 0;
         }
 
@@ -160,6 +188,7 @@ public final class TournamentBattleService {
         battleRecord.setPlayer2Name(player2.getGameProfile().getName());
         battleRecord.setCreatedAt(System.currentTimeMillis());
         battleRecord.setUpdatedAt(System.currentTimeMillis());
+        battleRecord.setBracketMatchId(bracketMatchId);
 
         TournamentState state = TournamentStateService.getState(server);
         String modeId = state != null ? TournamentModeRegistry.resolve(state.getTournamentType()).id() : "standard";
@@ -200,6 +229,7 @@ public final class TournamentBattleService {
         } else {
             battleRecord.setStatus(TournamentBattleStatus.COUNTDOWN);
             TournamentStateService.setActiveBattle(server, battleRecord);
+            sendSinglesTeamPreview(player1, player2, TournamentStateService.getConfig(server).getTeamPreview());
             TournamentMessages.broadcastNextBattle(server, player1.getGameProfile().getName(), player2.getGameProfile().getName());
             TournamentMessages.broadcastBattleCountdown(server, player1.getGameProfile().getName(), player2.getGameProfile().getName(), 10);
             scheduleCountdown(server, battleRecord, player1, player2, 5);
@@ -246,6 +276,9 @@ public final class TournamentBattleService {
         releaseAreaLocks(server, activeBattle);
         sendPlayersToSpectatorArea(server, activeBattle);
         TournamentMessages.broadcastManualWin(server, activeBattle.getWinnerName());
+        if (activeBattle.getBracketMatchId() != null) {
+            TournamentBracketService.result(server, activeBattle.getBracketMatchId(), winnerUuid, "manual_win", true);
+        }
         TournamentStateService.archiveActiveBattle(server);
         return 1;
     }
@@ -335,6 +368,7 @@ public final class TournamentBattleService {
             if (containsPlayers(activeBattle, battle.getPlayerUUIDs())) {
                 activeBattle.setBattleId(battle.getBattleId().toString());
                 activeBattle.setStatus(TournamentBattleStatus.ACTIVE);
+                markBracketMatchInBattle(server, activeBattle);
                 activeBattle.setUpdatedAt(System.currentTimeMillis());
                 TournamentStateService.setActiveBattle(server, activeBattle);
             }
@@ -356,6 +390,7 @@ public final class TournamentBattleService {
         if (containsPlayers(activeBattle, battle.getPlayerUUIDs())) {
             activeBattle.setBattleId(battle.getBattleId().toString());
             activeBattle.setStatus(TournamentBattleStatus.ACTIVE);
+            markBracketMatchInBattle(server, activeBattle);
             activeBattle.setUpdatedAt(System.currentTimeMillis());
             TournamentStateService.setActiveBattle(server, activeBattle);
         }
@@ -447,6 +482,9 @@ public final class TournamentBattleService {
         releaseAreaLocks(server, activeBattle);
         sendPlayersToSpectatorArea(server, activeBattle);
         TournamentMessages.broadcastBattleWin(server, activeBattle.getWinnerName(), activeBattle.getLoserName());
+        if (activeBattle.getBracketMatchId() != null) {
+            TournamentBracketService.result(server, activeBattle.getBracketMatchId(), winnerUuid, "battle_victory", false);
+        }
         TournamentStateService.archiveActiveBattle(server);
     }
 
@@ -697,6 +735,17 @@ public final class TournamentBattleService {
         TournamentStateService.setActiveBattle(server, activeBattle);
         releaseAreaLocks(server, activeBattle);
         LOGGER.warn("Tournament battle marked for manual result because of {}", reason);
+    }
+
+    private static void markBracketMatchInBattle(MinecraftServer server, TournamentBattleRecord battle) {
+        if (battle.getBracketMatchId() == null) return;
+        Tournament tournament = TournamentStateService.getActiveTournament(server);
+        if (tournament == null || tournament.getBracket() == null) return;
+        TournamentBracketMatch match = tournament.getBracket().getMatch(battle.getBracketMatchId());
+        if (match != null && match.getStatus() == TournamentMatchStatus.STARTING) {
+            match.setStatus(TournamentMatchStatus.IN_BATTLE);
+            TournamentStateService.saveState(server);
+        }
     }
 
     private static TournamentPosition capturePosition(ServerPlayer player) {
@@ -990,6 +1039,23 @@ public final class TournamentBattleService {
         viewer.sendSystemMessage(guiMsg);
 
         viewer.sendSystemMessage(net.minecraft.network.chat.Component.literal("§6§l========================================="));
+    }
+
+    private static void sendSinglesTeamPreview(ServerPlayer viewer, ServerPlayer owner, TeamPreviewConfig config) {
+        viewer.sendSystemMessage(Component.literal("§6§lTEAM PREVIEW — " + owner.getGameProfile().getName()));
+        int index = 1;
+        for (Pokemon pokemon : PokemonTeamService.listPartyPokemon(owner)) {
+            StringBuilder line = new StringBuilder("§e").append(index++).append(". ");
+            line.append(config.isRevealSpecies() && pokemon.getSpecies() != null ? pokemon.getSpecies().getName() : "???");
+            if (config.isRevealHeldItems()) {
+                String item = PokemonTeamService.getHeldItemId(pokemon.heldItem());
+                if (!item.isBlank()) line.append(" §7[").append(item).append("]");
+            }
+            if (config.isRevealAbilities() && pokemon.getAbility() != null) {
+                line.append(" §7(").append(pokemon.getAbility().getName()).append(")");
+            }
+            viewer.sendSystemMessage(Component.literal(line.toString()));
+        }
     }
 
     private static String capitalizeWord(String s) {
