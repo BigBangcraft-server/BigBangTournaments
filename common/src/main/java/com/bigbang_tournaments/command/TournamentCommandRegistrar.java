@@ -505,9 +505,9 @@ public final class TournamentCommandRegistrar {
                 TournamentMessages.sendFailure(source, "Ambos os jogadores precisam estar online.");
                 return 0;
             }
-            TournamentBracketService.start(source.getServer(), matchId);
+            TournamentBracketService.start(source.getServer(), matchId, source.getEntity() instanceof ServerPlayer staff ? staff.getUUID() : null);
             if (TournamentBattleService.startBattle(source, p1, p2, matchId) == 0) {
-                TournamentBracketService.retry(source.getServer(), matchId);
+                TournamentBracketService.retry(source.getServer(), matchId, source.getEntity() instanceof ServerPlayer staff ? staff.getUUID() : null);
                 return 0;
             }
             return 1;
@@ -524,7 +524,8 @@ public final class TournamentCommandRegistrar {
             if (activeBattle != null && matchId.equals(activeBattle.getBracketMatchId()) && onlineWinner != null) {
                 return TournamentBattleService.registerManualWin(source, onlineWinner);
             }
-            var result = TournamentBracketService.result(source.getServer(), matchId, winner.getId(), reason, true);
+            var result = TournamentBracketService.result(source.getServer(), matchId, winner.getId(), reason, true,
+                    source.getEntity() instanceof ServerPlayer staff ? staff.getUUID() : null);
             if (result == com.bigbang_tournaments.service.DoubleEliminationBracketEngine.Result.CONFLICT) {
                 TournamentMessages.sendFailure(source, "Resultado conflitante; partida preservada para disputa.");
                 return 0;
@@ -544,7 +545,8 @@ public final class TournamentCommandRegistrar {
             TournamentBracketMatch match = tournament.getBracket().getMatch(matchId);
             if (match == null || !match.contains(forfeiting.getId())) throw new IllegalArgumentException("Jogador nao pertence a partida.");
             UUID winner = forfeiting.getId().equals(match.getPlayerOneUuid()) ? match.getPlayerTwoUuid() : match.getPlayerOneUuid();
-            TournamentBracketService.result(source.getServer(), matchId, winner, "forfeit: " + reason, true);
+            TournamentBracketService.result(source.getServer(), matchId, winner, "forfeit: " + reason, true,
+                    source.getEntity() instanceof ServerPlayer staff ? staff.getUUID() : null);
             TournamentMessages.sendSuccess(source, "Forfeit registrado para " + forfeiting.getName() + ".", true);
             return 1;
         } catch (Exception e) {
@@ -555,7 +557,8 @@ public final class TournamentCommandRegistrar {
 
     private static int executeDispute(CommandSourceStack source, String matchId, String reason) {
         try {
-            TournamentBracketService.dispute(source.getServer(), matchId, reason);
+            TournamentBracketService.dispute(source.getServer(), matchId, reason,
+                    source.getEntity() instanceof ServerPlayer staff ? staff.getUUID() : null);
             TournamentMessages.sendSuccess(source, "Partida marcada como DISPUTED.", true);
             return 1;
         } catch (Exception e) {
@@ -566,7 +569,8 @@ public final class TournamentCommandRegistrar {
 
     private static int executeRetry(CommandSourceStack source, String matchId) {
         try {
-            TournamentBracketService.retry(source.getServer(), matchId);
+            TournamentBracketService.retry(source.getServer(), matchId,
+                    source.getEntity() instanceof ServerPlayer staff ? staff.getUUID() : null);
             TournamentMessages.sendSuccess(source, "Partida liberada para retry.", true);
             return 1;
         } catch (Exception e) {

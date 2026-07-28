@@ -277,7 +277,8 @@ public final class TournamentBattleService {
         sendPlayersToSpectatorArea(server, activeBattle);
         TournamentMessages.broadcastManualWin(server, activeBattle.getWinnerName());
         if (activeBattle.getBracketMatchId() != null) {
-            TournamentBracketService.result(server, activeBattle.getBracketMatchId(), winnerUuid, "manual_win", true);
+            TournamentBracketService.result(server, activeBattle.getBracketMatchId(), winnerUuid, "manual_win", true,
+                    source.getEntity() instanceof ServerPlayer staff ? staff.getUUID() : null);
         }
         TournamentStateService.archiveActiveBattle(server);
         return 1;

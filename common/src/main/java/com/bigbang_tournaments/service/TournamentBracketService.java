@@ -20,17 +20,27 @@ public final class TournamentBracketService {
     }
 
     public static synchronized void start(MinecraftServer server, String matchId) {
+        start(server, matchId, null);
+    }
+
+    public static synchronized void start(MinecraftServer server, String matchId, UUID staffUuid) {
         Tournament tournament = TournamentStateService.requireActiveTournament(server);
         DoubleEliminationBracketEngine.start(requireBracket(tournament), matchId);
         TournamentLifecycle.transition(tournament, TournamentStatus.IN_PROGRESS);
         tournament.setUpdatedAt(System.currentTimeMillis());
         TournamentStateService.saveState(server);
-        TournamentAuditLog.append(server, tournament.getId(), matchId, null, null, "match_started",
+        TournamentAuditLog.append(server, tournament.getId(), matchId, null, staffUuid, "match_started",
                 TournamentMatchStatus.READY.name(), TournamentMatchStatus.STARTING.name(), null);
     }
 
     public static synchronized DoubleEliminationBracketEngine.Result result(MinecraftServer server, String matchId,
                                                                               UUID winner, String reason, boolean manual) {
+        return result(server, matchId, winner, reason, manual, null);
+    }
+
+    public static synchronized DoubleEliminationBracketEngine.Result result(MinecraftServer server, String matchId,
+                                                                              UUID winner, String reason, boolean manual,
+                                                                              UUID staffUuid) {
         Tournament tournament = TournamentStateService.requireActiveTournament(server);
         TournamentBracketMatch current = requireBracket(tournament).getMatch(matchId);
         String beforeStatus = current == null || current.getStatus() == null ? null : current.getStatus().name();
@@ -46,24 +56,32 @@ public final class TournamentBracketService {
         }
         tournament.setUpdatedAt(System.currentTimeMillis());
         TournamentStateService.saveState(server);
-        TournamentAuditLog.append(server, tournament.getId(), matchId, winner, null, "match_result",
+        TournamentAuditLog.append(server, tournament.getId(), matchId, winner, staffUuid, "match_result",
                 beforeStatus, tournament.getBracket().getMatch(matchId).getStatus().name(), reason);
         return applied;
     }
 
     public static synchronized void dispute(MinecraftServer server, String matchId, String reason) {
+        dispute(server, matchId, reason, null);
+    }
+
+    public static synchronized void dispute(MinecraftServer server, String matchId, String reason, UUID staffUuid) {
         Tournament tournament = TournamentStateService.requireActiveTournament(server);
         DoubleEliminationBracketEngine.dispute(requireBracket(tournament), matchId, reason);
         TournamentStateService.saveState(server);
-        TournamentAuditLog.append(server, tournament.getId(), matchId, null, null, "match_disputed",
+        TournamentAuditLog.append(server, tournament.getId(), matchId, null, staffUuid, "match_disputed",
                 null, TournamentMatchStatus.DISPUTED.name(), reason);
     }
 
     public static synchronized void retry(MinecraftServer server, String matchId) {
+        retry(server, matchId, null);
+    }
+
+    public static synchronized void retry(MinecraftServer server, String matchId, UUID staffUuid) {
         Tournament tournament = TournamentStateService.requireActiveTournament(server);
         DoubleEliminationBracketEngine.retry(requireBracket(tournament), matchId);
         TournamentStateService.saveState(server);
-        TournamentAuditLog.append(server, tournament.getId(), matchId, null, null, "match_retry",
+        TournamentAuditLog.append(server, tournament.getId(), matchId, null, staffUuid, "match_retry",
                 TournamentMatchStatus.DISPUTED.name(), TournamentMatchStatus.READY.name(), null);
     }
 
