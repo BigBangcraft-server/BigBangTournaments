@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Added
+- Season I domain model, versioned ruleset snapshot and persisted double-elimination bracket
+- `/campeonato` registration/check-in/player flow and staff bracket/match recovery commands
+- deterministic bracket tests for 2, 3, 4, 5, 6, 7, 8, 9, 12, 16 and 32 participants
+- idempotent champion reward command integration and operational Season I documentation
 - TournamentBattleSession: sessão explícita de batalha com state machine de 17 estados
 - TournamentBattleSessionStorage: persistência atômica de sessões em disco
 - TeamPreviewPartySwapService: swap atômico de party com rollback em 3 pontos

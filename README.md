@@ -2,8 +2,10 @@
 
 `bigbang_tournaments` is a server-side NeoForge mod for Minecraft `1.21.1` built for Cobblemon `1.7.3`.
 
-It now supports competitive tournament operations without automatic bracket generation:
+It supports competitive tournament operations and the persisted Season I double-elimination flow:
 - participant registration
+- versioned tournament editions and `/campeonato` player commands
+- check-in recovery and deterministic Winners/Losers bracket generation
 - competitive team validation
 - pending correction windows with automatic revalidation
 - complete roster snapshots for audit and lock enforcement
@@ -12,6 +14,7 @@ It now supports competitive tournament operations without automatic bracket gene
 - spectator teleport plus Cobblemon spectate integration
 - automatic winner detection with manual fallback
 - restore/unlock flows at the end of the event
+- idempotent champion reward command execution
 
 Players do not need the mod on the client, but the server must also run:
 - Cobblemon `1.7.3+1.21.1`
@@ -109,14 +112,32 @@ Battle flow:
 - `/tournament healall`
 
 ### Player
+- `/campeonato info`
+- `/campeonato inscrever`
+- `/campeonato cancelar`
+- `/campeonato participantes`
+- `/campeonato regras`
+- `/campeonato equipe`
+- `/campeonato chave`
+- `/campeonato partidas`
+- `/campeonato historico`
+- `/campeonato entrar`
+- `/campeonato assistir [matchId]`
 - `/tournament spectate`
 - `/assistirbatalha`
+
+### Season I administration
+- `/tournament admin bracket generate [seed]`
+- `/tournament admin match next|start|result|forfeit|dispute|retry`
+- `/tournament admin checkin abrir|fechar|status|confirmar|remover`
+- `/tournament admin pause|resume|recover|doctor|snapshot|reward retry`
 
 ## Tournament State Files
 
 Alongside per-player snapshots, the mod persists:
 - `serverconfig/bigbang_tournaments/tournament_config.json`
 - `serverconfig/bigbang_tournaments/tournament_state.json`
+- `serverconfig/bigbang_tournaments/rulesets/cobbleverse-season-1.json`
 
 Those files store:
 - arena positions
@@ -124,6 +145,7 @@ Those files store:
 - prepared / pending / locked state
 - active battle
 - battle history
+- tournament editions, bracket graph, seed and reward state
 - tournament defaults such as allowed levels, correction window and clauses
 
 ## Building
