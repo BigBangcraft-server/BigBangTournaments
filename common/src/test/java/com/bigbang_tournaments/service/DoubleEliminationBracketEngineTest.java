@@ -62,7 +62,19 @@ class DoubleEliminationBracketEngineTest {
                 DoubleEliminationBracketEngine.complete(bracket, match.getId(), winner, "duplicate", true));
         assertEquals(DoubleEliminationBracketEngine.Result.CONFLICT,
                 DoubleEliminationBracketEngine.complete(bracket, match.getId(), match.getPlayerTwoUuid(), "conflict", true));
-        assertEquals(TournamentMatchStatus.DISPUTED, match.getStatus());
+        assertEquals(TournamentMatchStatus.COMPLETED, match.getStatus());
+        assertEquals(winner, match.getWinnerUuid());
+        assertEquals(TournamentMatchStatus.READY, bracket.getMatch("GF-1").getStatus());
+    }
+
+    @Test
+    void resolvingAnotherMatchDoesNotResetAnActiveMatch() {
+        TournamentBracket bracket = DoubleEliminationBracketEngine.generate(players(4), 1L);
+        TournamentBracketMatch first = bracket.getMatch("WB-R1-1");
+        TournamentBracketMatch second = bracket.getMatch("WB-R1-2");
+        DoubleEliminationBracketEngine.start(bracket, second.getId());
+        DoubleEliminationBracketEngine.complete(bracket, first.getId(), first.getPlayerOneUuid(), "battle_victory", false);
+        assertEquals(TournamentMatchStatus.STARTING, second.getStatus());
     }
 
     @Test

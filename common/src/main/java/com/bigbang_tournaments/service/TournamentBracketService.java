@@ -66,7 +66,8 @@ public final class TournamentBracketService {
         }
         tournament.setUpdatedAt(System.currentTimeMillis());
         com.bigbang_tournaments.storage.TournamentStateStorage.saveChecked(server, TournamentStateService.getState(server));
-        TournamentAuditLog.append(server, tournament.getId(), matchId, winner, staffUuid, "match_result",
+        String action = applied == DoubleEliminationBracketEngine.Result.CONFLICT ? "match_result_conflict" : "match_result";
+        TournamentAuditLog.append(server, tournament.getId(), matchId, winner, staffUuid, action,
                 beforeStatus, tournament.getBracket().getMatch(matchId).getStatus().name(), reason);
         if (applied == DoubleEliminationBracketEngine.Result.APPLIED && tournament.getStatus() == TournamentStatus.FINISHING) {
             TournamentRewardService.apply(server, tournament);

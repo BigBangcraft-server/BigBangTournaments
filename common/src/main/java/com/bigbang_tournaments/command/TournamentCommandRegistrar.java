@@ -551,7 +551,7 @@ public final class TournamentCommandRegistrar {
             var result = TournamentBracketService.result(source.getServer(), matchId, winner.getId(), reason, true,
                     source.getEntity() instanceof ServerPlayer staff ? staff.getUUID() : null);
             if (result == com.bigbang_tournaments.service.DoubleEliminationBracketEngine.Result.CONFLICT) {
-                TournamentMessages.sendFailure(source, "Resultado conflitante; partida preservada para disputa.");
+                TournamentMessages.sendFailure(source, "Resultado conflitante. O resultado ja confirmado foi preservado.");
                 return 0;
             }
             TournamentMessages.sendSuccess(source, result == com.bigbang_tournaments.service.DoubleEliminationBracketEngine.Result.IDEMPOTENT

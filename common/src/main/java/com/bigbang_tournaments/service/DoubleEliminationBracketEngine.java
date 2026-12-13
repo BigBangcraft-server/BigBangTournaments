@@ -131,12 +131,14 @@ public final class DoubleEliminationBracketEngine {
         TournamentBracketMatch match = require(bracket, matchId);
         if (match.getStatus() == TournamentMatchStatus.COMPLETED || match.getStatus() == TournamentMatchStatus.FORFEIT) {
             if (winner != null && winner.equals(match.getWinnerUuid())) return Result.IDEMPOTENT;
-            match.setStatus(TournamentMatchStatus.DISPUTED);
-            match.setResultReason("conflicting_result");
             return Result.CONFLICT;
         }
         if (match.getStatus() == TournamentMatchStatus.DISPUTED || match.getStatus() == TournamentMatchStatus.CANCELLED) {
             throw new IllegalStateException("Partida nao pode receber resultado no estado " + match.getStatus());
+        }
+        if (!match.hasBothPlayers() || !sourceDone(bracket, match.getSourceOneMatchId())
+                || !sourceDone(bracket, match.getSourceTwoMatchId())) {
+            throw new IllegalStateException("A partida ainda aguarda seus dois jogadores confirmados.");
         }
         if (!match.contains(winner)) {
             throw new IllegalArgumentException("Vencedor nao pertence a partida " + matchId);
@@ -218,8 +220,8 @@ public final class DoubleEliminationBracketEngine {
         do {
             changed = false;
             for (TournamentBracketMatch match : bracket.getMatches().values()) {
-                if (match.getStatus() == TournamentMatchStatus.COMPLETED || match.getStatus() == TournamentMatchStatus.FORFEIT
-                        || match.getStatus() == TournamentMatchStatus.CANCELLED || match.getStatus() == TournamentMatchStatus.DISPUTED) continue;
+                if (match.getStatus() != TournamentMatchStatus.PENDING && match.getStatus() != TournamentMatchStatus.WAITING_PLAYERS
+                        && match.getStatus() != TournamentMatchStatus.READY) continue;
                 boolean sourcesDone = sourceDone(bracket, match.getSourceOneMatchId()) && sourceDone(bracket, match.getSourceTwoMatchId());
                 if (!sourcesDone) continue;
                 if (match.getPlayerOneUuid() != null && match.getPlayerTwoUuid() == null) {
