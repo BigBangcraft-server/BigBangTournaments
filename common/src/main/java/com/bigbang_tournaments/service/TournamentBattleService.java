@@ -676,7 +676,8 @@ public final class TournamentBattleService {
                     player -> player.getUUID().equals(player1.getUUID()) ? playerOneBattleParty : playerTwoBattleParty
             );
         } else {
-            result = BattleBuilder.INSTANCE.pvp1v1(player1, player2, null, null, format, false, false);
+            // Cobblemon can award PvP experience and EVs. A battle copy keeps the locked roster intact.
+            result = BattleBuilder.INSTANCE.pvp1v1(player1, player2, null, null, format, true, false);
         }
         if (result instanceof SuccessfulBattleStart successfulBattleStart) {
             PokemonBattle battle = successfulBattleStart.getBattle();
