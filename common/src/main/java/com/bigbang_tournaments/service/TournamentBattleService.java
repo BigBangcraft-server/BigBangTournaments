@@ -449,6 +449,13 @@ public final class TournamentBattleService {
         });
     }
 
+    public static void interruptDisputedMatch(MinecraftServer server, String matchId) {
+        TournamentBattleRecord active = TournamentStateService.getActiveBattle(server);
+        if (active == null || !matchId.equals(active.getBracketMatchId())) return;
+        markManualResultRequired(server, active.getPlayer1Uuid(), "partida em disputa");
+        releaseUnresolvedMatch(server, matchId);
+    }
+
     public static void releaseUnresolvedMatch(MinecraftServer server, String matchId) {
         TournamentBattleRecord active = TournamentStateService.getActiveBattle(server);
         if (active == null || !matchId.equals(active.getBracketMatchId())) return;

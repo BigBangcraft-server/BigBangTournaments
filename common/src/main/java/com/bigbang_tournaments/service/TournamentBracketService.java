@@ -83,6 +83,7 @@ public final class TournamentBracketService {
         Tournament tournament = TournamentStateService.requireActiveTournament(server);
         DoubleEliminationBracketEngine.dispute(requireBracket(tournament), matchId, reason);
         TournamentStateService.saveState(server);
+        TournamentBattleService.interruptDisputedMatch(server, matchId);
         TournamentAuditLog.append(server, tournament.getId(), matchId, null, staffUuid, "match_disputed",
                 null, TournamentMatchStatus.DISPUTED.name(), reason);
     }
