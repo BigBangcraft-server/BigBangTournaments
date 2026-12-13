@@ -254,9 +254,7 @@ public class TeamPreviewPartySwapService {
 
             ListTag listTag = new ListTag();
             for (Pokemon p : party) {
-                CompoundTag pTag = new CompoundTag();
-                p.saveToNBT(server.registryAccess(), pTag);
-                listTag.add(pTag);
+                listTag.add(p.saveToNBT(server.registryAccess(), new CompoundTag()));
             }
             root.put("party", listTag);
 

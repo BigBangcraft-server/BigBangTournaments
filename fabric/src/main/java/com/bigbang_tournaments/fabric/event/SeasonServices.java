@@ -25,6 +25,7 @@ import java.util.concurrent.CompletionStage;
 public final class SeasonServices {
     private static final String ESSENTIALS = "com.pedrodalben.bigbangessentials.";
     private static final Set<UUID> DELIVERED_THIS_RUN = new HashSet<>();
+    private static final Set<UUID> ROSTER_RESTORE_FAILED = new HashSet<>();
     private static Method milestone;
 
     private SeasonServices() {}
@@ -41,7 +42,12 @@ public final class SeasonServices {
         }
         ServerLifecycleEvents.SERVER_STARTED.register(server ->
                 TournamentRewardService.apply(server, TournamentStateService.getActiveTournament(server)));
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> DELIVERED_THIS_RUN.clear());
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            DELIVERED_THIS_RUN.clear();
+            ROSTER_RESTORE_FAILED.clear();
+        });
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+                ROSTER_RESTORE_FAILED.remove(handler.getPlayer().getUUID()));
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             restoreFinishedRoster(server, handler.getPlayer());
             deliverMilestone(server, handler.getPlayer());
@@ -61,16 +67,19 @@ public final class SeasonServices {
 
     private static void restoreFinishedRoster(MinecraftServer server, ServerPlayer player) {
         UUID playerId = player.getUUID();
+        if (ROSTER_RESTORE_FAILED.contains(playerId)) return;
         var state = TournamentStateService.getState(server);
         var tournament = state.getTournaments().stream()
                 .filter(edition -> edition.getPendingRosterRestores().contains(playerId)).findFirst().orElse(null);
         if (tournament == null) return;
         var restored = PokemonTeamService.restoreTeam(player).getStatus();
-        if (restored != PokemonTeamService.RestoreResult.Status.ERROR) {
-            tournament.getPendingRosterRestores().remove(playerId);
-            if (tournament == state.getActiveTournament()) TournamentStateService.markRestored(server, playerId);
-            TournamentStateService.saveState(server);
+        if (restored == PokemonTeamService.RestoreResult.Status.ERROR) {
+            ROSTER_RESTORE_FAILED.add(playerId);
+            return;
         }
+        tournament.getPendingRosterRestores().remove(playerId);
+        if (tournament == state.getActiveTournament()) TournamentStateService.markRestored(server, playerId);
+        TournamentStateService.saveState(server);
     }
 
     private static void deliverMilestone(MinecraftServer server, ServerPlayer player) {

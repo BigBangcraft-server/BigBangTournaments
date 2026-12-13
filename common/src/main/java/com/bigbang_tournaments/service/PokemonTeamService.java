@@ -563,9 +563,7 @@ public final class PokemonTeamService {
         root.putInt("partySize", party.size());
         ListTag list = new ListTag();
         for (Pokemon pokemon : party) {
-            CompoundTag tag = new CompoundTag();
-            pokemon.saveToNBT(server.registryAccess(), tag);
-            list.add(tag);
+            list.add(pokemon.saveToNBT(server.registryAccess(), new CompoundTag()));
         }
         root.put("party", list);
         try (var out = Files.newOutputStream(temp)) {
@@ -621,9 +619,7 @@ public final class PokemonTeamService {
         CompoundTag root = new CompoundTag();
         ListTag listTag = new ListTag();
         for (Pokemon p : originalParty) {
-            CompoundTag pTag = new CompoundTag();
-            p.saveToNBT(server.registryAccess(), pTag);
-            listTag.add(pTag);
+            listTag.add(p.saveToNBT(server.registryAccess(), new CompoundTag()));
         }
         root.put("party", listTag);
 
