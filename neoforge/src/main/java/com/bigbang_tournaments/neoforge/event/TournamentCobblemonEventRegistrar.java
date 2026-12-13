@@ -83,7 +83,6 @@ public final class TournamentCobblemonEventRegistrar {
             BigBangTournaments.LOGGER.warn("[CAMPEONATO] {} tentou alterar aspects/forma com roster travado.", event.getOwnerId());
         });
 
-        CobblemonEvents.BATTLE_STARTED_POST.subscribe(event -> TournamentBattleService.handleBattleStarted(event.getBattle()));
         CobblemonEvents.BATTLE_VICTORY.subscribe(TournamentBattleService::handleBattleVictory);
         CobblemonEvents.BATTLE_FLED.subscribe(TournamentBattleService::handleBattleFled);
 

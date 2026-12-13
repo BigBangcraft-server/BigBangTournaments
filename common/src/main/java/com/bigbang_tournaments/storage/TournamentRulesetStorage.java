@@ -28,9 +28,16 @@ public final class TournamentRulesetStorage {
             save(server, defaults);
             return defaults;
         }
+        return load(server, id);
+    }
+
+    public static TournamentRuleset load(MinecraftServer server, String id) {
+        if (!id.matches("[a-z0-9_-]{1,64}")) throw new IllegalArgumentException("ID de regras invalido.");
+        Path path = getPath(server, id);
         try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
             TournamentRuleset rules = GSON.fromJson(reader, TournamentRuleset.class);
-            if (rules == null) throw new IllegalStateException("ruleset vazio");
+            if (rules == null || !id.equals(rules.getId()) || rules.getAllowedMechanics() == null
+                    || rules.getBannedSpecies() == null) throw new IllegalStateException("ruleset incompleto ou ID divergente");
             return rules;
         } catch (Exception e) {
             throw new IllegalStateException("Nao foi possivel carregar ruleset " + id, e);

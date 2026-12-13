@@ -6,7 +6,7 @@
   "description": "A server-side tournament team preparation, validation, and restoration mod for Cobblemon.",
   "license": "${mod_license}",
   "icon": "assets/bigbang_tournaments/icon.png",
-  "environment": "*",
+  "environment": "server",
   "entrypoints": {
     "main": [
       "com.bigbang_tournaments.fabric.BigBangTournaments"
@@ -19,7 +19,10 @@
     "fabricloader": ">=${fabric_loader_version}",
     "fabric": "*",
     "minecraft": ">=${minecraft_version}",
-    "cobblemon": ">=1.7.3",
+    "cobblemon": "~1.8.4",
+    "mega_showdown": ">=1.4",
+    "accessories": "*",
+    "architectury": "*",
     "java": ">=21"
   },
   "suggests": {

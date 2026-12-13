@@ -159,7 +159,9 @@ public final class PokemonTeamService {
             return new PrepareResult(PrepareResult.Status.ERROR, null);
         }
 
-        if (!force && SnapshotStorage.hasSnapshot(server, player.getUUID())) {
+        boolean priorRestorePending = TournamentStateService.getState(server).getTournaments().stream()
+                .anyMatch(tournament -> tournament.getPendingRosterRestores().contains(player.getUUID()));
+        if (priorRestorePending || !force && SnapshotStorage.hasSnapshot(server, player.getUUID())) {
             return new PrepareResult(PrepareResult.Status.ALREADY_HAS_SNAPSHOT, null);
         }
 

@@ -17,5 +17,6 @@ public class BigBangTournaments implements ModInitializer {
         TournamentCobblemonEventRegistrar.register();
         TournamentEventsHandler.register();
         FabricCommandRegistrar.register();
+        com.bigbang_tournaments.fabric.event.SeasonServices.register();
     }
 }

@@ -134,6 +134,10 @@ public final class TournamentStateService {
         if (tournament.getParticipantUuids().size() < 2) {
             throw new IllegalStateException("Sao necessarios pelo menos 2 participantes confirmados.");
         }
+        UUID sponsor = tournament.getRewardSponsorUuid();
+        if (sponsor != null && tournament.getParticipantUuids().contains(sponsor)) {
+            throw new IllegalStateException("O patrocinador precisa ficar fora da chave.");
+        }
         TournamentBracket bracket = DoubleEliminationBracketEngine.generate(tournament.getParticipantUuids(), seed);
         tournament.setBracket(bracket);
         TournamentLifecycle.transition(tournament, TournamentStatus.READY);
@@ -640,6 +644,9 @@ public final class TournamentStateService {
         TournamentParticipantRecord record = new TournamentParticipantRecord(uuid, player.getGameProfile().getName());
         Tournament tournament = getActiveTournament(server);
         if (tournament != null) {
+            if (uuid.equals(tournament.getRewardSponsorUuid())) {
+                throw new IllegalStateException("O patrocinador desta edicao fica fora da chave.");
+            }
             if (tournament.getStatus() != TournamentStatus.REGISTRATION_OPEN) {
                 throw new IllegalStateException("As inscricoes nao estao abertas.");
             }

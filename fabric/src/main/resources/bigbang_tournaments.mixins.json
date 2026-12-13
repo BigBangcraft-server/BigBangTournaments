@@ -3,7 +3,8 @@
   "package": "com.bigbang_tournaments.fabric.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "CommandsMixin"
+    "CommandsMixin",
+    "CobblemonPartyPacketMixin"
   ],
   "injectors": {
     "defaultRequire": 1

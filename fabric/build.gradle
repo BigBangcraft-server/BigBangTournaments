@@ -12,6 +12,12 @@ buildscript {
 
 apply plugin: "fabric-loom"
 
+version = fabric_tournament_version
+
+sourceSets.main.java.srcDir "../common/src/main/java"
+sourceSets.main.resources.srcDir "../common/src/main/resources"
+sourceSets.test.java.srcDir "../common/src/test/java"
+
 base {
     archivesName = "${mod_id}-fabric"
 }
@@ -57,18 +63,20 @@ dependencies {
     modImplementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
 
-    implementation project(':common')
+    modImplementation "maven.modrinth:cobblemon:1.8.4F"
+    modImplementation "maven.modrinth:cobblemon-mega-showdown:ZyP6pGGc"
+    modImplementation "maven.modrinth:accessories:YZ9RWTNl"
+    modImplementation "dev.architectury:architectury-fabric:13.0.12"
+    modImplementation "io.wispforest:owo-lib:0.12.15.4+1.21"
+    modImplementation "net.fabricmc:fabric-language-kotlin:1.14.4+kotlin.2.5.0"
 
-    modImplementation "com.cobblemon:fabric:${cobblemon_version}"
-    modImplementation "maven.modrinth:cobblemon-mega-showdown:${mega_showdown_version}"
-    modImplementation "io.wispforest:accessories-fabric:${accessories_version}"
-    modImplementation "dev.architectury:architectury-fabric:${architectury_version}"
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
-    compileOnly "org.jetbrains.kotlin:kotlin-stdlib:1.9.22"
 }
 
 def fabricProps = [
-    version: mod_version,
+    version: fabric_tournament_version,
     mod_id: mod_id,
     mod_name: mod_name,
     mod_license: mod_license,
@@ -83,10 +91,6 @@ processResources {
     }
 }
 
-tasks.named('jar', Jar) {
-    from project(':common').sourceSets.main.output
-}
-
-tasks.named('build') {
-    dependsOn project(':common').tasks.named('build')
+test {
+    useJUnitPlatform()
 }

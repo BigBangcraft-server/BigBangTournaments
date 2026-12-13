@@ -34,6 +34,13 @@ public class Tournament {
     private List<UUID> participantUuids = new ArrayList<>();
     private Map<UUID, String> participantNames = new LinkedHashMap<>();
     private TournamentBracket bracket;
+    private String calendarEventId;
+    private long calendarPublishedAt;
+    private UUID rewardSponsorUuid;
+    private java.math.BigDecimal rewardAmount;
+    private UUID rewardOperationId;
+    private transient boolean rewardInFlight;
+    private List<UUID> pendingRosterRestores = new ArrayList<>();
     private boolean rewardApplied;
     private long rewardAppliedAt;
     private String rewardReport;
@@ -109,6 +116,21 @@ public class Tournament {
     public void setParticipantNames(Map<UUID, String> value) { this.participantNames = value; }
     public TournamentBracket getBracket() { return bracket; }
     public void setBracket(TournamentBracket value) { this.bracket = value; }
+    public String getCalendarEventId() { return calendarEventId; }
+    public void setCalendarEventId(String value) { calendarEventId = value; }
+    public long getCalendarPublishedAt() { return calendarPublishedAt; }
+    public void setCalendarPublishedAt(long value) { calendarPublishedAt = value; }
+    public UUID getRewardSponsorUuid() { return rewardSponsorUuid; }
+    public java.math.BigDecimal getRewardAmount() { return rewardAmount; }
+    public void setRewardPrize(UUID sponsor, java.math.BigDecimal amount) {
+        rewardSponsorUuid = sponsor;
+        rewardAmount = amount;
+    }
+    public UUID getRewardOperationId() { return rewardOperationId; }
+    public void setRewardOperationId(UUID value) { rewardOperationId = value; }
+    public boolean isRewardInFlight() { return rewardInFlight; }
+    public void setRewardInFlight(boolean value) { rewardInFlight = value; }
+    public List<UUID> getPendingRosterRestores() { return pendingRosterRestores; }
     public boolean isRewardApplied() { return rewardApplied; }
     public void setRewardApplied(boolean value) { this.rewardApplied = value; }
     public long getRewardAppliedAt() { return rewardAppliedAt; }

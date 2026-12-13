@@ -69,6 +69,14 @@ public final class TournamentStateStorage {
     }
 
     public static synchronized void save(MinecraftServer server, TournamentState state) {
+        try {
+            saveChecked(server, state);
+        } catch (java.io.UncheckedIOException e) {
+            LOGGER.error("Failed to save tournament state", e);
+        }
+    }
+
+    public static synchronized void saveChecked(MinecraftServer server, TournamentState state) {
         Path dir = getStorageDirectory(server);
         try {
             if (!Files.exists(dir)) {
@@ -87,7 +95,7 @@ public final class TournamentStateStorage {
                 Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException e) {
-            LOGGER.error("Failed to save tournament state", e);
+            throw new java.io.UncheckedIOException("Falha ao salvar estado do campeonato", e);
         }
     }
 }

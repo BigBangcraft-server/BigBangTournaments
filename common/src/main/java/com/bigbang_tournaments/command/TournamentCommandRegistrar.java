@@ -213,6 +213,7 @@ public final class TournamentCommandRegistrar {
                                                         StringArgumentType.getString(context, "type"))))))));
 
         dispatcher.register(Commands.literal("campeonato")
+                .executes(context -> executeTournamentInfo(context.getSource()))
                 .then(Commands.literal("info").executes(context -> executeTournamentInfo(context.getSource())))
                 .then(Commands.literal("inscrever")
                         .executes(context -> executeRegisterSelf(context.getSource())))
@@ -227,13 +228,15 @@ public final class TournamentCommandRegistrar {
                 .then(Commands.literal("assistir")
                         .executes(context -> executeSpectate(context.getSource()))
                         .then(Commands.argument("matchId", StringArgumentType.word())
-                                .executes(context -> executeSpectate(context.getSource()))))
+                                .executes(context -> executeSpectate(context.getSource(),
+                                        StringArgumentType.getString(context, "matchId")))))
                 .then(Commands.literal("participar")
                         .executes(context -> executeRegisterSelf(context.getSource())))
                 .then(Commands.literal("sortearnovamente")
                         .executes(context -> executeRerollSelf(context.getSource()))));
 
         dispatcher.register(Commands.literal("torneio")
+                .executes(context -> executeTournamentInfo(context.getSource()))
                 .then(Commands.literal("participar")
                         .executes(context -> executeRegisterSelf(context.getSource())))
                 .then(Commands.literal("inscrever")
@@ -355,7 +358,22 @@ public final class TournamentCommandRegistrar {
                 .then(Commands.literal("recover").executes(context -> executeRecover(context.getSource())))
                 .then(Commands.literal("doctor").executes(context -> executeDoctor(context.getSource())))
                 .then(Commands.literal("snapshot").executes(context -> executeSnapshotStatus(context.getSource())))
-                .then(Commands.literal("reward").then(Commands.literal("retry").executes(context -> executeRewardRetry(context.getSource()))))
+                .then(Commands.literal("reward")
+                        .then(Commands.literal("retry").executes(context -> executeRewardRetry(context.getSource())))
+                        .then(Commands.literal("set")
+                                .then(Commands.argument("sponsor", net.minecraft.commands.arguments.UuidArgument.uuid())
+                                        .then(Commands.argument("coins", StringArgumentType.word())
+                                                .executes(context -> executeRewardSet(context.getSource(),
+                                                        net.minecraft.commands.arguments.UuidArgument.getUuid(context, "sponsor"),
+                                                        StringArgumentType.getString(context, "coins")))))))
+                .then(Commands.literal("ruleset")
+                        .then(Commands.argument("rulesetId", StringArgumentType.word())
+                                .executes(context -> executeWeeklyRules(context.getSource(),
+                                        StringArgumentType.getString(context, "rulesetId")))))
+                .then(Commands.literal("calendar")
+                        .then(Commands.argument("eventId", StringArgumentType.word())
+                                .executes(context -> executeCalendarBind(context.getSource(),
+                                        StringArgumentType.getString(context, "eventId")))))
                 .then(Commands.literal("rollback-status").executes(context -> executeSnapshotStatus(context.getSource())));
     }
 
@@ -387,7 +405,11 @@ public final class TournamentCommandRegistrar {
         }
         TournamentMessages.sendSuccess(source, tournament.getDisplayName() + " | Season " + tournament.getSeason()
                 + " | " + tournament.getStatus() + " | inscritos: " + tournament.getParticipantUuids().size()
-                + " | formato: " + tournament.getFormat(), false);
+                + " | formato: " + tournament.getFormat()
+                + (tournament.getStartsAt() > 0 ? " | " + java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm")
+                .withZone(java.time.ZoneId.of("America/Sao_Paulo"))
+                .format(java.time.Instant.ofEpochMilli(tournament.getStartsAt())) + " (São Paulo)" : ""), false);
+        TournamentMessages.sendSuccess(source, "/campeonato inscrever · entrar · regras · chave · partidas · assistir · historico", false);
         return 1;
     }
 
@@ -474,7 +496,9 @@ public final class TournamentCommandRegistrar {
         }
         for (Tournament tournament : tournaments) {
             source.sendSuccess(() -> Component.literal("Season " + tournament.getSeason() + " — " + tournament.getDisplayName()
-                    + " [" + tournament.getStatus() + "]"), false);
+                    + " [" + tournament.getStatus() + "]"
+                    + (tournament.getChampionUuid() == null ? "" : " | campeão: "
+                    + tournament.getParticipantNames().getOrDefault(tournament.getChampionUuid(), tournament.getChampionUuid().toString()))), false);
         }
         return tournaments.size();
     }
@@ -639,17 +663,85 @@ public final class TournamentCommandRegistrar {
 
     private static int executeRewardRetry(CommandSourceStack source) {
         Tournament tournament = TournamentStateService.getActiveTournament(source.getServer());
-        if (tournament == null) {
-            TournamentMessages.sendFailure(source, "Nao ha campeonato ativo.");
+        if (tournament == null || tournament.getStatus() != TournamentStatus.FINISHING) {
+            TournamentMessages.sendFailure(source, "Nenhuma premiacao pendente na edicao ativa.");
             return 0;
         }
         TournamentRewardService.apply(source.getServer(), tournament);
-        if (tournament.isRewardApplied()) {
-            com.bigbang_tournaments.service.TournamentLifecycle.transition(tournament, TournamentStatus.FINISHED);
+        if (tournament.isRewardApplied() || tournament.isRewardInFlight()) {
+            TournamentMessages.sendSuccess(source, tournament.isRewardApplied()
+                    ? "Premiacao confirmada." : "Transferencia solicitada. Consulte /tournament admin doctor.", false);
+            return 1;
         }
-        TournamentStateService.saveState(source.getServer());
-        TournamentMessages.sendSuccess(source, tournament.isRewardApplied() ? "Premiacao confirmada." : "Premiacao continua pendente: " + tournament.getRewardLastError(), true);
-        return tournament.isRewardApplied() ? 1 : 0;
+        TournamentMessages.sendFailure(source, "Premiacao pendente: " + tournament.getRewardLastError());
+        return 0;
+    }
+
+    private static int executeRewardSet(CommandSourceStack source, UUID sponsor, String coins) {
+        try {
+            Tournament tournament = TournamentStateService.requireActiveTournament(source.getServer());
+            if (!TournamentRewardService.supportsTransfer()) throw new IllegalStateException("Transferencia disponivel no Fabric.");
+            if (tournament.getBracket() != null || (tournament.getStatus() != TournamentStatus.REGISTRATION_OPEN
+                    && tournament.getStatus() != TournamentStatus.CHECK_IN && tournament.getStatus() != TournamentStatus.READY)) {
+                throw new IllegalStateException("Configure o premio antes de gerar a chave.");
+            }
+            if (tournament.getParticipantUuids().contains(sponsor)) {
+                throw new IllegalArgumentException("O patrocinador precisa ficar fora da chave.");
+            }
+            if (!coins.matches("[0-9]{1,12}([.][0-9]{1,2})?")) throw new IllegalArgumentException("Valor invalido.");
+            var amount = new java.math.BigDecimal(coins);
+            if (amount.signum() <= 0) throw new IllegalArgumentException("O premio deve ser positivo.");
+            tournament.setRewardPrize(sponsor, amount);
+            com.bigbang_tournaments.storage.TournamentStateStorage.saveChecked(
+                    source.getServer(), TournamentStateService.getState(source.getServer()));
+            TournamentMessages.sendSuccess(source, "Premio configurado: " + amount.toPlainString() + " coins.", false);
+            return 1;
+        } catch (IllegalArgumentException | IllegalStateException | java.io.UncheckedIOException e) {
+            TournamentMessages.sendFailure(source, e.getMessage());
+            return 0;
+        }
+    }
+
+    private static int executeWeeklyRules(CommandSourceStack source, String rulesetId) {
+        try {
+            var server = source.getServer();
+            Tournament tournament = TournamentStateService.requireActiveTournament(server);
+            if (!"season1".equals(tournament.getModeId()) || tournament.getStatus() != TournamentStatus.REGISTRATION_OPEN
+                    || !tournament.getParticipantUuids().isEmpty()) {
+                throw new IllegalStateException("Selecione as regras em uma edicao season1 antes da primeira inscricao.");
+            }
+            var preset = com.bigbang_tournaments.storage.TournamentRulesetStorage.load(server, rulesetId);
+            if (preset.getTeamSize() != 6 || preset.getBattleLevel() != tournament.getBattleLevel()
+                    || !"SINGLES_6V6".equals(preset.getFormat()) || !"DOUBLE_ELIMINATION".equals(preset.getBracketType())) {
+                throw new IllegalArgumentException("O perfil semanal deve usar Singles 6x6 e dupla eliminacao no nivel da edicao.");
+            }
+            tournament.setRulesetSnapshot(preset.copy());
+            com.bigbang_tournaments.storage.TournamentStateStorage.saveChecked(server, TournamentStateService.getState(server));
+            TournamentMessages.sendSuccess(source, "Regulamento da edicao: " + preset.getDisplayName(), true);
+            return 1;
+        } catch (IllegalArgumentException | IllegalStateException | java.io.UncheckedIOException e) {
+            TournamentMessages.sendFailure(source, e.getMessage());
+            return 0;
+        }
+    }
+
+    private static int executeCalendarBind(CommandSourceStack source, String eventId) {
+        try {
+            var state = TournamentStateService.getState(source.getServer());
+            Tournament tournament = TournamentStateService.requireActiveTournament(source.getServer());
+            if (!eventId.matches("[a-z0-9_-]{1,40}")) throw new IllegalArgumentException("ID de calendario invalido.");
+            if (tournament.getBracket() != null) throw new IllegalStateException("Vincule o evento antes da chave.");
+            if (state.getTournaments().stream().anyMatch(other -> other != tournament && eventId.equals(other.getCalendarEventId()))) {
+                throw new IllegalArgumentException("Este evento ja pertence a outra edicao.");
+            }
+            tournament.setCalendarEventId(eventId);
+            com.bigbang_tournaments.storage.TournamentStateStorage.saveChecked(source.getServer(), state);
+            TournamentMessages.sendSuccess(source, "Evento vinculado: " + eventId, false);
+            return 1;
+        } catch (IllegalArgumentException | IllegalStateException | java.io.UncheckedIOException e) {
+            TournamentMessages.sendFailure(source, e.getMessage());
+            return 0;
+        }
     }
 
     private static int executeValidateAll(CommandSourceStack source, int level) {
@@ -997,6 +1089,15 @@ public final class TournamentCommandRegistrar {
         return 1;
     }
 
+    private static int executeSpectate(CommandSourceStack source, String matchId) {
+        var battle = TournamentStateService.getActiveBattle(source.getServer());
+        if (battle == null || !matchId.equals(battle.getBracketMatchId())) {
+            TournamentMessages.sendFailure(source, "Esta partida nao esta na arena agora.");
+            return 0;
+        }
+        return executeSpectate(source);
+    }
+
     private static int executeSpectate(CommandSourceStack source) {
         if (!(source.getEntity() instanceof ServerPlayer player)) {
             TournamentMessages.sendFailure(source, "Apenas jogadores podem usar este comando.");
@@ -1179,6 +1280,10 @@ public final class TournamentCommandRegistrar {
                 return 0;
             }
 
+            if (!canonicalType.equals(tournament.getModeId())) {
+                TournamentMessages.sendFailure(source, "Abra o check-in no formato definido ao criar a edicao.");
+                return 0;
+            }
             state.setTournamentType(canonicalType);
             state.setTournamentPhase("CHECK_IN");
             com.bigbang_tournaments.service.TournamentLifecycle.transition(tournament, TournamentStatus.CHECK_IN);

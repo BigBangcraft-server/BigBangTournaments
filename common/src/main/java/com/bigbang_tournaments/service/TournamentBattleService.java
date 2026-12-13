@@ -237,7 +237,7 @@ public final class TournamentBattleService {
             scheduleCountdown(server, battleRecord, player1, player2, 2);
             scheduleCountdown(server, battleRecord, player1, player2, 1);
             com.cobblemon.mod.common.api.scheduling.ServerTaskTracker.INSTANCE.after(10F, () -> {
-                beginCobblemonBattle(server, player1, player2);
+                beginCobblemonBattle(server, player1, player2, battleRecord);
                 return Unit.INSTANCE;
             });
         }
@@ -258,6 +258,18 @@ public final class TournamentBattleService {
             return 0;
         }
 
+        if (activeBattle.getBracketMatchId() != null) {
+            try {
+                TournamentBracketService.result(server, activeBattle.getBracketMatchId(), winnerUuid, "manual_win", true,
+                        source.getEntity() instanceof ServerPlayer staff ? staff.getUUID() : null);
+                TournamentMessages.broadcastManualWin(server, winner.getGameProfile().getName());
+                return 1;
+            } catch (IllegalArgumentException | IllegalStateException e) {
+                TournamentMessages.sendFailure(source, e.getMessage());
+                return 0;
+            }
+        }
+
         UUID sessionId = ACTIVE_SESSION_BY_PLAYER.get(winnerUuid);
         if (sessionId != null) {
             TournamentBattleFinalizationService.safeFinalize(server, sessionId, "manual_win");
@@ -276,10 +288,6 @@ public final class TournamentBattleService {
         releaseAreaLocks(server, activeBattle);
         sendPlayersToSpectatorArea(server, activeBattle);
         TournamentMessages.broadcastManualWin(server, activeBattle.getWinnerName());
-        if (activeBattle.getBracketMatchId() != null) {
-            TournamentBracketService.result(server, activeBattle.getBracketMatchId(), winnerUuid, "manual_win", true,
-                    source.getEntity() instanceof ServerPlayer staff ? staff.getUUID() : null);
-        }
         TournamentStateService.archiveActiveBattle(server);
         return 1;
     }
@@ -297,6 +305,12 @@ public final class TournamentBattleService {
         }
 
         TournamentBattleRecord activeBattle = TournamentStateService.getActiveBattle(server);
+        if (activeBattle != null && (player.getUUID().equals(activeBattle.getPlayer1Uuid())
+                || player.getUUID().equals(activeBattle.getPlayer2Uuid()))
+                && activeBattle.getStatus() != TournamentBattleStatus.FINISHED) {
+            TournamentMessages.send(player, "O espectador fica disponivel fora do seu confronto.");
+            return;
+        }
         boolean shouldTeleport = activeBattle == null
                 || activeBattle.getStatus() != TournamentBattleStatus.ACTIVE
                 || !isWithinSpectatorRange(player, spectatorPos, server);
@@ -344,59 +358,6 @@ public final class TournamentBattleService {
         }
     }
 
-    public static void handleBattleStarted(PokemonBattle battle) {
-        if (!battle.isPvP()) {
-            return;
-        }
-        MinecraftServer server = null;
-        if (!battle.getPlayers().isEmpty() && battle.getPlayers().get(0) != null) {
-            server = battle.getPlayers().get(0).getServer();
-        }
-        if (server == null) {
-            server = currentServer;
-        } else {
-            currentServer = server;
-        }
-        if (server == null) {
-            return;
-        }
-        TournamentBattleRecord activeBattle = TournamentStateService.getActiveBattle(server);
-        if (activeBattle == null) {
-            return;
-        }
-        UUID sessionId = findSessionForPlayers(server, battle.getPlayerUUIDs());
-        if (sessionId == null) {
-            if (containsPlayers(activeBattle, battle.getPlayerUUIDs())) {
-                activeBattle.setBattleId(battle.getBattleId().toString());
-                activeBattle.setStatus(TournamentBattleStatus.ACTIVE);
-                markBracketMatchInBattle(server, activeBattle);
-                activeBattle.setUpdatedAt(System.currentTimeMillis());
-                TournamentStateService.setActiveBattle(server, activeBattle);
-            }
-            return;
-        }
-
-        TournamentBattleSession session = TournamentBattleSessionStorage.loadSession(server, sessionId);
-        if (session != null) {
-            session.setBattleId(battle.getBattleId().toString());
-            session.setCobblemonBattleReference(battle.getBattleId().toString());
-            session.transitionTo(TournamentBattleStatus.ACTIVE);
-            try {
-                TournamentBattleSessionStorage.saveSession(server, session);
-            } catch (IOException e) {
-                LOGGER.error("Failed to save session after battle started", e);
-            }
-        }
-
-        if (containsPlayers(activeBattle, battle.getPlayerUUIDs())) {
-            activeBattle.setBattleId(battle.getBattleId().toString());
-            activeBattle.setStatus(TournamentBattleStatus.ACTIVE);
-            markBracketMatchInBattle(server, activeBattle);
-            activeBattle.setUpdatedAt(System.currentTimeMillis());
-            TournamentStateService.setActiveBattle(server, activeBattle);
-        }
-    }
-
     public static void handleBattleVictory(BattleVictoryEvent event) {
         PokemonBattle battle = event.getBattle();
         MinecraftServer server = null;
@@ -427,29 +388,14 @@ public final class TournamentBattleService {
         }
 
         TournamentBattleRecord activeBattle = TournamentStateService.getActiveBattle(server);
+        if (!isCurrentActiveBattle(activeBattle, battle)) return;
         UUID sessionId = findSessionForBattle(server, battle, allUuids, activeBattle);
         if (sessionId != null) {
             TournamentBattleFinalizationService.safeFinalize(server, sessionId, "battle_victory");
-            for (UUID uuid : allUuids) {
-                ACTIVE_SESSION_BY_PLAYER.remove(uuid);
-            }
-            if (activeBattle != null) {
-                ACTIVE_SESSION_BY_PLAYER.remove(activeBattle.getPlayer1Uuid());
-                ACTIVE_SESSION_BY_PLAYER.remove(activeBattle.getPlayer2Uuid());
-            }
+            ACTIVE_SESSION_BY_PLAYER.remove(activeBattle.getPlayer1Uuid());
+            ACTIVE_SESSION_BY_PLAYER.remove(activeBattle.getPlayer2Uuid());
         } else {
-            // In-memory map already cleared (e.g. prior finalize). Still scan disk
-            // for non-terminal sessions and restore so players do not lose the
-            // unselected Pokemon from their party.
             restoreFallbackForBattle(server, battle, allUuids, activeBattle);
-        }
-
-        boolean sameBattle = activeBattle != null
-                && activeBattle.getBattleId() != null
-                && battle.getBattleId() != null
-                && activeBattle.getBattleId().equals(battle.getBattleId().toString());
-        if (activeBattle == null || (!sameBattle && !containsPlayers(activeBattle, allUuids))) {
-            return;
         }
 
         UUID winnerUuid = null;
@@ -463,7 +409,8 @@ public final class TournamentBattleService {
             break;
         }
 
-        if (winnerUuid == null || loserUuid == null) {
+        if (winnerUuid == null || loserUuid == null || winnerUuid.equals(loserUuid)
+                || !containsPlayers(activeBattle, List.of(winnerUuid, loserUuid))) {
             activeBattle.setStatus(TournamentBattleStatus.MANUAL_RESULT_REQUIRED);
             activeBattle.setUpdatedAt(System.currentTimeMillis());
             TournamentStateService.setActiveBattle(server, activeBattle);
@@ -489,15 +436,48 @@ public final class TournamentBattleService {
         TournamentStateService.archiveActiveBattle(server);
     }
 
+    public static void handleBattleEnded(PokemonBattle battle) {
+        MinecraftServer server = currentServer;
+        if (server == null) return;
+        com.cobblemon.mod.common.api.scheduling.ServerTaskTracker.INSTANCE.after(0.2F, () -> {
+            TournamentBattleRecord active = TournamentStateService.getActiveBattle(server);
+            if (active != null && active.getStatus() == TournamentBattleStatus.ACTIVE
+                    && battle.getBattleId().toString().equals(active.getBattleId())) {
+                markManualResultRequired(server, active.getPlayer1Uuid(), "batalha encerrada sem vencedor confirmado");
+            }
+            return Unit.INSTANCE;
+        });
+    }
+
+    public static void releaseUnresolvedMatch(MinecraftServer server, String matchId) {
+        TournamentBattleRecord active = TournamentStateService.getActiveBattle(server);
+        if (active == null || !matchId.equals(active.getBracketMatchId())) return;
+        if (active.getStatus() != TournamentBattleStatus.MANUAL_RESULT_REQUIRED
+                && active.getStatus() != TournamentBattleStatus.INTERRUPTED) {
+            throw new IllegalStateException("A partida ainda esta ativa.");
+        }
+        UUID session = ACTIVE_SESSION_BY_PLAYER.get(active.getPlayer1Uuid());
+        if (session != null) {
+            TournamentBattleFinalizationService.safeFinalize(server, session, "match_retry");
+            ACTIVE_SESSION_BY_PLAYER.remove(active.getPlayer1Uuid());
+            ACTIVE_SESSION_BY_PLAYER.remove(active.getPlayer2Uuid());
+        }
+        releaseAreaLocks(server, active);
+        TournamentStateService.archiveActiveBattle(server);
+        if (active.getBattleId() != null) {
+            var oldBattle = com.cobblemon.mod.common.battles.BattleRegistry.getBattle(UUID.fromString(active.getBattleId()));
+            if (oldBattle != null && !oldBattle.getEnded()) oldBattle.stop();
+        }
+    }
+
     public static void handleBattleFled(BattleFledEvent event) {
         ServerPlayer player = event.getPlayer().getEntity();
         MinecraftServer server = player != null ? player.getServer() : currentServer;
         if (server != null) {
             currentServer = server;
         }
-        if (player == null || server == null) {
-            return;
-        }
+        if (player == null || server == null
+                || !isCurrentActiveBattle(TournamentStateService.getActiveBattle(server), event.getBattle())) return;
         UUID sessionId = ACTIVE_SESSION_BY_PLAYER.get(player.getUUID());
         if (sessionId != null) {
             TournamentBattleFinalizationService.safeFinalize(server, sessionId, "fled", player);
@@ -627,18 +607,17 @@ public final class TournamentBattleService {
         float delay = 10F - secondsLeft;
         com.cobblemon.mod.common.api.scheduling.ServerTaskTracker.INSTANCE.after(delay, () -> {
             TournamentBattleRecord current = TournamentStateService.getActiveBattle(server);
-            if (current != null && current.getStatus() == TournamentBattleStatus.COUNTDOWN
-                    && current.getPlayer1Uuid().equals(activeBattle.getPlayer1Uuid())
-                    && current.getPlayer2Uuid().equals(activeBattle.getPlayer2Uuid())) {
+            if (current == activeBattle && current.getStatus() == TournamentBattleStatus.COUNTDOWN) {
                 TournamentMessages.broadcastBattleCountdown(server, player1.getGameProfile().getName(), player2.getGameProfile().getName(), secondsLeft);
             }
             return Unit.INSTANCE;
         });
     }
 
-    private static void beginCobblemonBattle(MinecraftServer server, ServerPlayer player1, ServerPlayer player2) {
+    private static void beginCobblemonBattle(MinecraftServer server, ServerPlayer player1, ServerPlayer player2,
+                                             TournamentBattleRecord expected) {
         TournamentBattleRecord activeBattle = TournamentStateService.getActiveBattle(server);
-        if (activeBattle == null || activeBattle.getStatus() != TournamentBattleStatus.COUNTDOWN) {
+        if (activeBattle != expected || activeBattle.getStatus() != TournamentBattleStatus.COUNTDOWN) {
             return;
         }
 
@@ -696,12 +675,15 @@ public final class TournamentBattleService {
             PokemonBattle battle = successfulBattleStart.getBattle();
             activeBattle.setBattleId(battle.getBattleId().toString());
             activeBattle.setStatus(TournamentBattleStatus.ACTIVE);
+            markBracketMatchInBattle(server, activeBattle);
             activeBattle.setUpdatedAt(System.currentTimeMillis());
             TournamentStateService.setActiveBattle(server, activeBattle);
             UUID sessId = ACTIVE_SESSION_BY_PLAYER.get(player1.getUUID());
             if (sessId != null) {
                 TournamentBattleSession session = TournamentBattleSessionStorage.loadSession(server, sessId);
                 if (session != null) {
+                    session.setBattleId(battle.getBattleId().toString());
+                    session.setCobblemonBattleReference(battle.getBattleId().toString());
                     session.transitionTo(TournamentBattleStatus.ACTIVE);
                     try { TournamentBattleSessionStorage.saveSession(server, session); } catch (Exception ignored) {}
                 }
@@ -821,6 +803,11 @@ public final class TournamentBattleService {
             }
             return Unit.INSTANCE;
         });
+    }
+
+    private static boolean isCurrentActiveBattle(TournamentBattleRecord active, PokemonBattle battle) {
+        return active != null && active.getStatus() == TournamentBattleStatus.ACTIVE
+                && battle.getBattleId().toString().equals(active.getBattleId());
     }
 
     private static boolean containsPlayers(TournamentBattleRecord activeBattle, Iterable<UUID> playerUuids) {
@@ -1325,7 +1312,7 @@ public final class TournamentBattleService {
                 TournamentMessages.broadcastBattleCountdown(server, player1.getGameProfile().getName(), player2.getGameProfile().getName(), 10);
 
                 com.cobblemon.mod.common.api.scheduling.ServerTaskTracker.INSTANCE.after(10F, () -> {
-                    beginCobblemonBattle(server, player1, player2);
+                    beginCobblemonBattle(server, player1, player2, activeBattle);
                     return Unit.INSTANCE;
                 });
             } else {

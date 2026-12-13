@@ -44,6 +44,10 @@ public final class TournamentBracketService {
         Tournament tournament = TournamentStateService.requireActiveTournament(server);
         TournamentBracketMatch current = requireBracket(tournament).getMatch(matchId);
         String beforeStatus = current == null || current.getStatus() == null ? null : current.getStatus().name();
+        if (manual && current != null && current.hasBothPlayers() && current.contains(winner)
+                && current.getStatus() != TournamentMatchStatus.DISPUTED) {
+            TournamentBattleService.releaseUnresolvedMatch(server, matchId);
+        }
         DoubleEliminationBracketEngine.Result applied = DoubleEliminationBracketEngine.complete(
                 requireBracket(tournament), matchId, winner, reason, manual);
         if (applied == DoubleEliminationBracketEngine.Result.APPLIED && tournament.getBracket().isFinished()) {
@@ -51,13 +55,22 @@ public final class TournamentBracketService {
             tournament.setRunnerUpUuid(tournament.getBracket().getRunnerUpUuid());
             TournamentLifecycle.transition(tournament, TournamentStatus.FINISHING);
             tournament.setFinishedAt(System.currentTimeMillis());
-            TournamentRewardService.apply(server, tournament);
-            if (tournament.isRewardApplied()) TournamentLifecycle.transition(tournament, TournamentStatus.FINISHED);
+            if (TournamentRewardService.supportsTransfer()) {
+                TournamentStateService.getState(server).setTournamentPhase("FINISHED");
+                TournamentStateService.listParticipants(server).stream()
+                        .filter(participant -> participant.isPrepared() || participant.isRosterLocked())
+                        .map(com.bigbang_tournaments.model.TournamentParticipantRecord::getPlayerUuid)
+                        .filter(java.util.Objects::nonNull)
+                        .forEach(tournament.getPendingRosterRestores()::add);
+            }
         }
         tournament.setUpdatedAt(System.currentTimeMillis());
-        TournamentStateService.saveState(server);
+        com.bigbang_tournaments.storage.TournamentStateStorage.saveChecked(server, TournamentStateService.getState(server));
         TournamentAuditLog.append(server, tournament.getId(), matchId, winner, staffUuid, "match_result",
                 beforeStatus, tournament.getBracket().getMatch(matchId).getStatus().name(), reason);
+        if (applied == DoubleEliminationBracketEngine.Result.APPLIED && tournament.getStatus() == TournamentStatus.FINISHING) {
+            TournamentRewardService.apply(server, tournament);
+        }
         return applied;
     }
 
@@ -79,6 +92,7 @@ public final class TournamentBracketService {
 
     public static synchronized void retry(MinecraftServer server, String matchId, UUID staffUuid) {
         Tournament tournament = TournamentStateService.requireActiveTournament(server);
+        TournamentBattleService.releaseUnresolvedMatch(server, matchId);
         DoubleEliminationBracketEngine.retry(requireBracket(tournament), matchId);
         TournamentStateService.saveState(server);
         TournamentAuditLog.append(server, tournament.getId(), matchId, null, staffUuid, "match_retry",
