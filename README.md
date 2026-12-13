@@ -1,5 +1,15 @@
 # BigBang Tournaments
 
+## Fabric 1.1 · Minecraft 1.21.1
+
+No servidor Fabric, Campeonatos oferece inscrição, check-in, travamento de equipe, chave de dupla eliminação, arena, espectadores e histórico. Joga-se com Cobblemon 1.8.4 e Mega Showdown. A Central usa `/torneio` e o jogador pode usar `/campeonato`. Configure a integração com o Addons para calendário e Jornada. Com o Essentials, o prêmio em coins sai da conta patrocinadora.
+
+- [Instalação, atualização, permissões, operação e rollback](docs/operations/fabric-1.1-migration.md)
+- [Modelos de regulamento e calendário](docs/season/weekly/)
+- Build Fabric: `./gradlew :fabric:build --max-workers=2`. JAR: `fabric/build/libs/bigbang_tournaments-fabric-1.1.0.jar`.
+
+## NeoForge e documentação anterior
+
 `bigbang_tournaments` is a server-side NeoForge mod for Minecraft `1.21.1` built for Cobblemon `1.7.3`.
 
 It supports competitive tournament operations and the persisted Season I double-elimination flow:

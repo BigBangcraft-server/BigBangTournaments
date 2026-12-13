@@ -1,5 +1,13 @@
 # Changelog
 
+## Fabric 1.1.0
+
+- Minecraft 1.21.1 com Cobblemon 1.8.4 e Mega Showdown 1.4.
+- Consulta pelo botão Campeonatos da Central. Modelos de regulamento semanal, publicação do campeão no calendário e marco da Jornada por confronto confirmado.
+- Confirmação automática pelo identificador da batalha. Recuperação para revanche e restauração das equipes após a final.
+- Transferência do prêmio via Essentials com UUID de recibo e chave persistida por edição.
+
+
 ## [Unreleased]
 
 ### Added

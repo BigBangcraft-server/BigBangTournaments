@@ -1,0 +1,11 @@
+{
+  "events": [
+    {
+      "id": "campeonato-semanal-exemplo",
+      "name": "Campeonato semanal",
+      "description": "Confira regras e faça a inscrição no servidor com /campeonato.",
+      "starts_at": "2026-12-19T18:00:00-03:00",
+      "ends_at": "2026-12-19T21:00:00-03:00"
+    }
+  ]
+}

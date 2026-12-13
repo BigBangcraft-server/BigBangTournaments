@@ -1,0 +1,39 @@
+{
+  "id": "semanal-z-move",
+  "version": "1.0.0",
+  "displayName": "Movimentos Z",
+  "format": "SINGLES_6V6",
+  "bracketType": "DOUBLE_ELIMINATION",
+  "teamSize": 6,
+  "battleLevel": 50,
+  "speciesClause": true,
+  "itemClause": true,
+  "externalItemsProhibited": true,
+  "rosterLock": true,
+  "singleSpecialMechanic": true,
+  "allowedMechanics": [
+    "Z_MOVE"
+  ],
+  "bannedSpecies": [
+    "calyrex-ice-rider",
+    "calyrex-shadow-rider",
+    "deoxys-attack",
+    "groudon-primal",
+    "koraidon",
+    "kyogre-primal",
+    "kyurem-black",
+    "kyurem-white",
+    "marshadow",
+    "mewtwo",
+    "miraidon",
+    "necrozma-dawn-wings",
+    "necrozma-dusk-mane",
+    "rayquaza-mega",
+    "terapagos",
+    "xerneas",
+    "yveltal",
+    "zacian",
+    "zamazenta",
+    "zygarde-mega"
+  ]
+}
