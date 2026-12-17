@@ -30,6 +30,11 @@ import java.util.List;
 public class TeamPreviewMenu {
 
     public static void open(ServerPlayer viewer, ServerPlayer opponent, TournamentBattleSession session, TeamPreviewConfig config) {
+        if (TeamPreviewPhone.open(viewer, opponent, session, config)) return;
+        openOriginal(viewer, opponent, session, config);
+    }
+
+    static void openOriginal(ServerPlayer viewer, ServerPlayer opponent, TournamentBattleSession session, TeamPreviewConfig config) {
         viewer.openMenu(new MenuProvider() {
             @Override
             public Component getDisplayName() {

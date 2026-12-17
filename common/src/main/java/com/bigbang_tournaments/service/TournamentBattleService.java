@@ -606,6 +606,11 @@ public final class TournamentBattleService {
         return ACTIVE_SESSION_BY_PLAYER.containsKey(playerUuid);
     }
 
+    /** Non-blocking ownership check for optional preview presentations. */
+    public static boolean isActiveSession(UUID playerUuid, UUID sessionId) {
+        return sessionId != null && sessionId.equals(ACTIVE_SESSION_BY_PLAYER.get(playerUuid));
+    }
+
     public static Set<UUID> getPlayersInBattleSessions() {
         return ACTIVE_SESSION_BY_PLAYER.keySet();
     }
@@ -1259,6 +1264,7 @@ public final class TournamentBattleService {
     }
 
     private static void applySelectionsAndStartBattle(MinecraftServer server, TournamentBattleSession session) {
+        com.bigbang_tournaments.menu.TeamPreviewPhone.stopSession(session.getSessionId());
         ServerPlayer player1 = server.getPlayerList().getPlayer(session.getPlayerOneUuid());
         ServerPlayer player2 = server.getPlayerList().getPlayer(session.getPlayerTwoUuid());
 
@@ -1304,17 +1310,13 @@ public final class TournamentBattleService {
                 player1.closeContainer();
                 player2.closeContainer();
 
-                List<String> p1Names = session.getPlayerOnePokemonIdentities() != null ? session.getPlayerOnePokemonIdentities().stream()
-                        .map(id -> id.contains("|") ? id.substring(id.indexOf('|') + 1) : id)
-                        .toList() : List.of();
-                List<String> p2Names = session.getPlayerTwoPokemonIdentities() != null ? session.getPlayerTwoPokemonIdentities().stream()
-                        .map(id -> id.contains("|") ? id.substring(id.indexOf('|') + 1) : id)
-                        .toList() : List.of();
-
+                boolean revealSpecies = TournamentStateService.getConfig(server).getTeamPreview().isRevealSpecies();
                 TournamentMessages.broadcast(server, "§6§l=========================================");
                 TournamentMessages.broadcast(server, "§e§lSELEÇÃO DE DUPLAS CONFIRMADA!");
-                TournamentMessages.broadcast(server, "§a" + player1.getGameProfile().getName() + " §fescolheu: §b" + String.join(", ", p1Names));
-                TournamentMessages.broadcast(server, "§a" + player2.getGameProfile().getName() + " §fescolheu: §b" + String.join(", ", p2Names));
+                TournamentMessages.broadcast(server, PreviewAnnouncement.player(player1.getGameProfile().getName(),
+                        session.getPlayerOnePokemonIdentities(), revealSpecies));
+                TournamentMessages.broadcast(server, PreviewAnnouncement.player(player2.getGameProfile().getName(),
+                        session.getPlayerTwoPokemonIdentities(), revealSpecies));
                 TournamentMessages.broadcast(server, "§6§l=========================================");
 
                 TournamentMessages.broadcastBattleCountdown(server, player1.getGameProfile().getName(), player2.getGameProfile().getName(), 10);

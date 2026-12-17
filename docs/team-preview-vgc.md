@@ -19,7 +19,9 @@ Estados terminais: `RESTORED`, `CANCELLED`, `FINISHED`.
 
 ## Interface e Comandos
 
-Quando a fase de Team Preview se inicia, além da mensagem no chat, o jogo abre automaticamente uma **Interface Gráfica (Menu de Baú 9x6)** para ambos os jogadores.
+Quando o servidor e o cliente oferecem a API do BigMinecraftAddons, o Team Preview tenta abrir no celular. Cada jogador escolhe seus próprios Pokémon e confirma a seleção; os dados do adversário respeitam as opções de visibilidade abaixo. A seleção, o prazo e a confirmação continuam sendo validados pelo torneio no servidor. O celular reaparece se for fechado antes da confirmação enquanto a sessão ainda estiver válida. Depois de confirmar, o jogador pode fechá-lo; quando a fase termina, o torneio fecha somente a página de preview ainda pertencente àquela sessão.
+
+Sem o Addons, sem suporte do cliente ou quando a página não pode ser enviada, o jogo abre a interface original de **baú 9x6**:
 - **Linha Superior (Slots 1 a 6):** Lãs coloridas representando os 6 Pokémon do oponente com informações detalhadas (espécie, nível, item e habilidade, conforme configuração).
 - **Linha Intermediária (Slots 19 a 24):** Seus 6 Pokémon da party.
 - **Linha Indicadora (Slots 28 a 33):** Lãs vermelhas (não selecionado) que mudam para verde ao clicar (selecionado).
@@ -48,6 +50,8 @@ Configurável em `teamPreview` no `tournament_config.json`:
   }
 }
 ```
+
+Com `revealSpecies: false`, a confirmação anunciada no chat informa que cada equipe foi confirmada sem listar as espécies escolhidas.
 
 ## Bloqueio de Party
 

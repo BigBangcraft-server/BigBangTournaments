@@ -6,6 +6,7 @@
 - Dois jogadores de teste online (Player A e Player B)
 - Torneio de duplas (`doubles` ou `regulation_i_doubles`) configurado
 - Cada jogador com party de 6 Pokémon válidos
+- Para a integração opcional, servidor e clientes com BigMinecraftAddons compatível; repetir o fluxo sem ele para verificar o menu de baú original.
 
 ## Roteiro
 
@@ -15,10 +16,10 @@
 |---|-------|-------------------|
 | 1 | Criar party de 6 Pokémon para cada jogador | — |
 | 2 | Registrar NBT original e checksum de cada party | — |
-| 3 | `/tournament duel <A> <B>` | Preview no chat e Menu Visual Interativo (baú 9x6) aberto para ambos |
-| 4 | Confirmar que espécies, itens e habilidades são exibidos no lore das lãs | Informação correta no menu e chat |
-| 5 | Tentar fechar o menu (ESC ou E) sem confirmar | Menu não fecha e é reaberto instantaneamente na tela |
-| 6 | A seleciona 4 Pokémon clicando nas lãs/itens no menu e clica em Confirmar (ou usa `/tournament select`) | Confirmação para A, botão vira Ouro |
+| 3 | `/tournament duel <A> <B>` | Preview no chat e celular aberto para clientes compatíveis; sem suporte, baú 9x6 |
+| 4 | Conferir espécies, itens e habilidades do adversário | Somente os dados permitidos aparecem no menu e no chat |
+| 5 | Tentar fechar o menu (ESC ou E) sem confirmar | O preview válido é reaberto |
+| 6 | A seleciona 4 Pokémon no menu e clica em Confirmar (ou usa `/tournament select`) | A seleção de A é confirmada e ele aguarda B |
 | 7 | B seleciona 4 Pokémon via menu e clica em Confirmar | Menus fecham, times escolhidos são anunciados, batalha inicia em 10s |
 | 8 | Batalha começa 4v4 Doubles | Formato correto |
 | 9 | Encerrar por vitória | Parties restauradas |
@@ -93,3 +94,6 @@
 | 42 | `revealHeldItems: false` | Itens ocultos |
 | 43 | `revealAbilities: false` | Habilidades ocultas |
 | 44 | `durationSeconds: 30` | Timeout em 30s |
+| 45 | No celular, tentar abrir outra página antes da confirmação | O preview da sessão válida volta a aparecer |
+| 46 | Alterar a party entre a escolha e a confirmação por meio administrativo de teste | A seleção anterior é limpa e precisa ser feita novamente |
+| 47 | A confirmar e fechar o celular enquanto B escolhe | A pode fechar; a seleção de B continua independente |
